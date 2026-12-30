@@ -7,6 +7,7 @@ uniform float half_z = 72.0;
 uniform float height = 20.44;
 uniform vec3 near_a = vec3(0., -1000., 0.);
 uniform vec3 near_b = vec3(0., -1000., 0.);
+#include "res://assets/shaders/local_focus.gdshaderinc"
 varying vec3 wp;
 varying vec3 wn;
 
@@ -44,6 +45,7 @@ vec2 markings(vec2 q, float aa) {
 }
 
 void vertex() {
+	view_focus = camera_focus(CAMERA_VISIBLE_LAYERS, near_b);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
 	wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
@@ -99,7 +101,7 @@ void fragment() {
 		SPECULAR = .2;
 		NORMAL = normalize((VIEW_MATRIX * vec4(0., 1., 0., 0.)).xyz);
 	} else if (p.y > 1.45) {
-		float glow = max(warning(p, wn, near_a, aa), warning(p, wn, near_b, aa));
+		float glow = max(warning(p, wn, near_a, aa), warning(p, wn, view_focus, aa));
 		if (glow < .035) { discard; }
 		ALBEDO = team * glow;
 		EMISSION = mix(team, vec3(1.), .36) * glow * 1.5;

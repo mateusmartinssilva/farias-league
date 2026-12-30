@@ -13,8 +13,17 @@ const ORANGE_GOAL := 1 << 2
 
 var target: Car
 var ball: Node3D
+var device := GameInput.ANY_DEVICE
 var ball_cam := true
 var rear_allowed := true
+var kart := false
+var _kart_size := 1.0
+var _kart_y := 0.0
+var _kart_speed := 0.0
+var kart_slipping := false
+var kart_track
+var kart_progress := 0.0
+var _kart_climb := 0.0
 
 var _dir := Vector3.FORWARD
 var _air_heading := Vector3.FORWARD   # direção da câmera do carro no ar (só gira com o yaw)
@@ -31,10 +40,19 @@ var _shake := 0.0
 func _ready() -> void:
 	keep_aspect = Camera3D.KEEP_WIDTH   # no RL o FOV é horizontal
 	ball_cam = Settings.ball_cam_default
-	fov = Settings.cam_fov
+	fov = _horizontal_fov(get_viewport().get_visible_rect().size)
 	near = NEAR_DEFAULT
 	far = 400.0
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
+func _horizontal_fov(size: Vector2) -> float:
+	if device == GameInput.ANY_DEVICE or size.y <= 0.0:
+		return Settings.cam_fov
+	# Na divisão vertical, 110° em meia tela deixa o carro pequeno demais.
+	# Passe de 90° em 8:9 ao ajuste normal sem sair do intervalo do menu.
+	var width := clampf(inverse_lerp(8.0 / 9.0, 1.45, size.x / size.y), 0.0, 1.0)
+	return maxf(60.0, Settings.cam_fov * lerpf(90.0 / 110.0, 1.0, width))
 
 
 func snap() -> void:
@@ -48,7 +66,18 @@ func shake(amount: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ball_cam"):
+	# Para solo e rede, preserve o tratamento normal depois da interface.
+	if not kart and device == GameInput.ANY_DEVICE and event.is_action_pressed("ball_cam"):
+		ball_cam = not ball_cam
+
+
+## Os SubViewports locais não recebem eventos. A raiz da partida repassa o evento
+## para cada câmera, que só alterna a visão se ele veio do seu jogador.
+func handle_local_input(event: InputEvent) -> void:
+	if ball == null or not event.is_action_pressed("ball_cam"):
+		return
+	if (device == GameInput.KEYBOARD and event is InputEventKey) \
+			or (device >= 0 and event is InputEventJoypadButton and event.device == device):
 		ball_cam = not ball_cam
 
 
@@ -56,10 +85,14 @@ func _process(delta: float) -> void:
 	if target == null:
 		return
 	if target.physics.is_demoed:
-		GameInput.consume_mouse_look()
+		GameInput.consume_mouse_look(device)
 		snap()
 		return
-	fov = Settings.cam_fov
+	var size := get_viewport().get_visible_rect().size
+	fov = _horizontal_fov(size)
+	if kart:
+		_follow_kart(delta)
+		return
 	var cam_distance := Settings.cam_distance * RL.UU
 	var cam_height := Settings.cam_height * RL.UU
 	var stiffness := Settings.cam_stiffness
@@ -125,11 +158,11 @@ func _process(delta: float) -> void:
 
 	# O retrovisor muda só o enquadramento deste quadro. A câmera normal
 	# continua acompanhando o carro ou a bola, com o ângulo livre preservado.
-	var rear := rear_allowed and Input.is_action_pressed("rear_view")
+	var rear := rear_allowed and GameInput.rear_pressed(device)
 	var view_up := _up
 	var dir: Vector3
 	if rear:
-		GameInput.consume_mouse_look()
+		GameInput.consume_mouse_look(device)
 		view_up = car_up if grounded else Vector3.UP
 		dir = -heading.slide(view_up).normalized()
 		if dir.is_zero_approx():
@@ -145,7 +178,6 @@ func _process(delta: float) -> void:
 	# Distância cresce um pouco com a velocidade quando a câmera não é rígida
 	var speed := target.physics.vel.length()
 	var dist := cam_distance * (1.0 + (1.0 - stiffness) * 0.25 * clampf(speed / RL.CAR_MAX_SPEED, 0.0, 1.0))
-	var size := get_viewport().get_visible_rect().size
 	var half_vertical := atan(tan(deg_to_rad(fov) * 0.5) * size.y / size.x)
 	# Com zoom alto e FOV estreito, deixe espaço para o comprimento do carro na vertical.
 	var fit_distance := CAR_RADIUS / sin(half_vertical * 0.85)
@@ -212,11 +244,66 @@ func _process(delta: float) -> void:
 		look_at(cam_pos + look_dir, view_up)
 
 
+## Pista aberta, sem limites ou goleiras da arena. Recua na transformação gigante.
+func _follow_kart(delta: float) -> void:
+	var t := target.get_global_transform_interpolated()
+	# O relevo inclina o modelo, mas o eixo de órbita permanece horizontal.
+	var fwd := Vector3(-t.basis.z.x, 0.0, -t.basis.z.z).normalized()
+	var up := Vector3.UP
+	var rear := rear_allowed and GameInput.rear_pressed(device)
+	var speed := target.physics.vel.length()
+	var heading := fwd
+	if speed > 1.0:
+		var velocity := target.physics.vel.normalized()
+		var blend := smoothstep(1.0, 5.0, speed) * smoothstep(0.0, .65, fwd.dot(velocity))
+		heading = fwd.lerp(velocity, .28 * blend).normalized()
+	if kart_slipping and _initialized:
+		# A banana roda o carro por uma volta completa sem arrastar a câmera.
+		heading = _dir
+	if not _initialized:
+		_initialized = true
+		_dir = heading
+		_kart_y = t.origin.y
+		_kart_speed = speed
+		_kart_size = t.basis.x.length()
+		_kart_climb = 0.0
+	_kart_y = lerpf(_kart_y, t.origin.y, 1.0 - exp(-delta * 11.0))
+	_kart_speed = lerpf(_kart_speed, speed, 1.0 - exp(-delta * 6.0))
+	var focus := Vector3(t.origin.x, _kart_y, t.origin.z)
+	var angle := _dir.signed_angle_to(heading, up)
+	_dir = _dir.rotated(up, angle * (1.0 - exp(-delta * (10 + 10 * Settings.cam_stiffness)))).normalized()
+	_kart_size = lerpf(_kart_size, t.basis.x.length(), 1.0 - exp(-delta * 14.0))
+	var factor := 1.0 + (_kart_size - 1.0) * .53
+	var dir := -fwd
+	if rear:
+		GameInput.consume_mouse_look(device)
+	else:
+		_update_orbit(delta)
+		dir = _dir.rotated(up, _look_yaw)
+	var dist := maxf(2.15, Settings.cam_distance * RL.UU) + .32 + .018 * _kart_speed
+	var height := maxf(.85, Settings.cam_height * RL.UU) + .38
+	var pitch := 0.0 if rear else _look_pitch
+	var eye := focus - dir * dist * factor + up * maxf(.5, height - pitch * 1.7) * factor
+	# Nos viadutos a câmera segue o perfil da pista do piloto, inclusive no retrovisor.
+	if kart_track:
+		var ahead := Vector2(t.origin.x + dir.x * 2.65, t.origin.z + dir.z * 2.65)
+		var climb: float = kart_track.height_at(ahead, kart_progress) + RL.CAR_SPAWN_REST_Z - t.origin.y
+		_kart_climb = lerpf(_kart_climb, clampf(climb, -.85, .85), 1.0 - exp(-delta * 8.0))
+		var floor_y: float = kart_track.height_at(Vector2(eye.x, eye.z), kart_progress)
+		eye.y = maxf(floor_y + .88, eye.y - _kart_climb * .34)
+		focus.y += _kart_climb * .56
+	if _shake > 0:
+		eye += Vector3(randf_range(-1,1), randf_range(-1,1), 0) * _shake * .15
+		_shake = maxf(0, _shake - delta * 1.5)
+	global_position = eye
+	look_at(focus + dir * (2.65 * factor) + up * (.23 + pitch * 1.4) * factor, up)
+
+
 func _update_orbit(delta: float) -> void:
 	var swivel := Settings.cam_swivel
 	# Olhar em volta (analógico direito ou mouse)
-	var stick := GameInput.read_look_stick()
-	var mouse := GameInput.consume_mouse_look() * 0.004
+	var stick := GameInput.read_look_stick(device)
+	var mouse := GameInput.consume_mouse_look(device) * 0.004
 	if Settings.invert_look_y:
 		stick.y = -stick.y
 		mouse.y = -mouse.y

@@ -25,32 +25,48 @@ const SHUFFLE_TIME := 3.0
 
 enum Mode { OFFLINE, HOST, CLIENT }
 ## Os números são compartilhados na rede. Mantenha os modos anteriores na mesma ordem.
-enum Rules { TEAMS, WINNER_STAYS, MIXED, TWISTED_METAL }
-const RULES_NAMES := ["Times", "Quem toma gol sai", "Misto", "Twisted Metal"]
+enum Rules { TEAMS, WINNER_STAYS, MIXED, TWISTED_METAL, KART, BRAWL }
+const RULES_NAMES := ["Times", "Quem toma gol sai", "Misto", "Twisted Metal", "Corrida de Kart", "Rixa dos Pilotos"]
+const ARENA_VERSION := "1.4.23"
+const KART_VERSION := "1.4.19"
+const DEFAULT_KART_LAPS := 3
+const MAX_KART_LAPS := 10
 const STAYS_PLAYERS := 3
 const STAYS_VERSION := "1.4.4"   # primeira versão do jogo que conhece esse modo
 ## O valor 2 da versão 1.4.10 continua sendo o futebol com armas, agora chamado Misto.
 const COMBAT_VERSIONS := {Rules.MIXED: "1.4.10", Rules.TWISTED_METAL: "1.4.11"}
+const GARAGE_VERSION := "1.4.15"
 const PORT_VERSION := "1.4.14"   # colisões e posições dos boosts mudam neste mapa
-const TWISTED_CONTROLS := "Metralhadora (segure F/L3)   ·   Bazuca (G/R3, recarga de 5 s)"
+const TWISTED_CONTROLS := "Metralhadora (segure F/L3)   ·   Bazuca (G/↑, recarga de 5 s)"
 
 var mode := Mode.OFFLINE
 var local_name := "Jogador"
 var local_skin := SkinLoader.DEFAULT_SKIN
+var local_ball := "original"
 var local_map := Maps.FARIAS   # último mapa compartilhado com o treino
 var _port_selected := false    # escolha exclusiva do Twisted Metal
+var _preset_room := false
 var _pending_port := false     # ao entrar, o mapa pode chegar antes da confirmação do modo
+var _pending_ring := ""
+var _pending_track := ""
 var map := Maps.FARIAS         # mapa da partida (em rede, quem escolhe é o host)
 var rules := Rules.TEAMS       # nos bots, o jogador escolhe. Na rede, o host escolhe.
+var kart_laps := DEFAULT_KART_LAPS:
+	set(value):
+		kart_laps = clampi(value, 1, MAX_KART_LAPS)
 var local_boost := Car.Boost.FIRE   # efeito do propulsor: fogo ou fumaça
 ## id do peer -> {"name", "team", "skin", "boost", "car", "version" (só versões 1.4.4 em diante)}
 var players := {}
+# A ordem da lista é a ordem das telas e dos carros, independente do time.
+var local_players: Array = []
 var match_seed := 0
 var shuffling := false    # sorteio dos times em andamento
 var found_servers := {}   # ip -> {"name", "players", "time"}
 
 # Jogo em andamento (preenchido pela cena do jogo)
 var game: Node = null
+# Inclui a transição de cena, antes que o nó da partida exista.
+var _match_started := false
 
 var _peer: ENetMultiplayerPeer
 var _broadcast: PacketPeerUDP
@@ -74,6 +90,7 @@ func _load_settings() -> void:
 	if cfg.load("user://settings.cfg") == OK:
 		local_name = cfg.get_value("player", "name", local_name)
 		local_skin = cfg.get_value("player", "skin", local_skin)
+		local_ball = BallLooks.valid(str(cfg.get_value("player", "ball", local_ball)))
 		local_map = Maps.valid(str(cfg.get_value("player", "map", local_map)))
 		_port_selected = bool(cfg.get_value("player", "port_selected", false))
 		local_boost = clampi(int(cfg.get_value("player", "boost", local_boost)), 0, Car.Boost.size() - 1)
@@ -84,6 +101,7 @@ func save_settings() -> void:
 	cfg.load("user://settings.cfg")
 	cfg.set_value("player", "name", local_name)
 	cfg.set_value("player", "skin", local_skin)
+	cfg.set_value("player", "ball", local_ball)
 	cfg.set_value("player", "map", local_map)
 	cfg.set_value("player", "port_selected", _port_selected)
 	cfg.set_value("player", "boost", local_boost)
@@ -114,8 +132,20 @@ static func local_ips() -> PackedStringArray:
 
 
 # ---------------------------------------------------------------- Host / cliente
-func host() -> Error:
+func host(rule: int = Rules.TEAMS, arena := "", laps := DEFAULT_KART_LAPS) -> Error:
 	leave()
+	if rule < 0 or rule >= Rules.size() or (arena != "" and arena not in Maps.for_rules(rule)):
+		return ERR_INVALID_PARAMETER
+	_preset_room = arena != ""
+	rules = rule as Rules
+	if rules == Rules.BRAWL:
+		map = arena if arena in Maps.BRAWL_LIST else Maps.TEMPLE
+	elif rules == Rules.KART:
+		map = Maps.valid_track(arena)
+		kart_laps = laps
+	elif _preset_room:
+		map = arena
+		choose_map(arena, rules == Rules.TWISTED_METAL)
 	_peer = ENetMultiplayerPeer.new()
 	var err := _peer.create_server(GAME_PORT, MAX_PLAYERS - 1)
 	if err != OK:
@@ -124,6 +154,9 @@ func host() -> Error:
 	multiplayer.multiplayer_peer = _peer
 	mode = Mode.HOST
 	players = {1: {"name": local_name, "team": 0, "skin": local_skin, "boost": local_boost, "car": -1, "version": Boot.version}}
+	if rules == Rules.KART:
+		# A ficha do host chega antes do modo e de novo na largada, pelos RPCs existentes.
+		players[1]["laps"] = kart_laps
 	_broadcast = PacketPeerUDP.new()
 	_broadcast.set_broadcast_enabled(true)
 	_broadcast.set_dest_address("255.255.255.255", DISCOVERY_PORT)
@@ -145,6 +178,7 @@ func join(ip: String) -> Error:
 
 
 func leave() -> void:
+	_preset_room = false
 	if _peer != null:
 		_peer.close()
 		_peer = null
@@ -153,12 +187,17 @@ func leave() -> void:
 		_broadcast.close()
 		_broadcast = null
 	mode = Mode.OFFLINE
+	local_players = []
 	players = {}
 	shuffling = false
 	rules = Rules.TEAMS
+	kart_laps = DEFAULT_KART_LAPS
 	_pending_port = false
+	_pending_ring = ""
+	_pending_track = ""
 	map = selected_map(false)
 	game = null
+	_match_started = false
 
 
 ## Partida offline com bots: per_team, level, team e rules. Vazio = treino.
@@ -172,15 +211,71 @@ func start_offline() -> void:
 	players = {1: {"name": local_name, "team": 0, "skin": local_skin, "boost": local_boost, "car": -1}}
 
 
+## Partida presencial, sem abrir portas, alterar o limite LAN ou salvar os controles.
+func start_local(roster: Array, arena: String, rule: int, laps := DEFAULT_KART_LAPS) -> bool:
+	if roster.size() < 2 or roster.size() > 6 or rule not in [Rules.TEAMS, Rules.MIXED, Rules.TWISTED_METAL, Rules.KART, Rules.BRAWL]:
+		return false
+	var used := {}
+	var teams := [0, 0]
+	for slot: Dictionary in roster:
+		if not slot.has_all(["device", "team", "skin", "boost", "name"]):
+			return false
+		var device: int = slot.device
+		if device < -1 or used.has(device) or slot.team not in [0, 1]:
+			return false
+		used[device] = true
+		teams[slot.team] += 1
+	if rule not in [Rules.KART, Rules.BRAWL] and (teams.min() < 1 or teams.max() > 3):
+		return false
+	start_offline()
+	local_players = roster.duplicate(true)
+	rules = rule as Rules
+	if rules == Rules.KART:
+		kart_laps = laps
+	map = arena if arena in Maps.for_rules(rule) else Maps.for_rules(rule)[0]
+	return true
+
+
 func start_bots(config: Dictionary) -> void:
 	start_offline()
 	bot_match = config.duplicate()
 	var choice := int(bot_match.get("rules", Rules.TEAMS))
-	if has_weapons(choice):
+	if has_weapons(choice) or choice in [Rules.KART, Rules.BRAWL]:
 		rules = choice as Rules
-	var battle := rules == Rules.TWISTED_METAL
-	map = Maps.valid(str(bot_match.get("map", selected_map(battle))), battle)
+	if rules == Rules.BRAWL:
+		map = str(bot_match.get("map",Maps.TEMPLE))
+	elif rules == Rules.KART:
+		kart_laps = int(bot_match.get("laps", DEFAULT_KART_LAPS))
+		bot_match["laps"] = kart_laps
+		map = Maps.valid_track(str(bot_match.get("map", Maps.KART)))
+		bot_match["map"] = map
+	else:
+		var battle := rules == Rules.TWISTED_METAL
+		map = Maps.valid(str(bot_match.get("map", selected_map(battle))), battle)
+	if map not in Maps.for_rules(rules):
+		map = Maps.for_rules(rules)[0]
 	bot_match["rules"] = rules
+
+
+func match_scene() -> String:
+	if rules == Rules.BRAWL:
+		return "res://scenes/brawl.tscn"
+	return "res://scenes/kart.tscn" if rules == Rules.KART else "res://scenes/game.tscn"
+
+
+static func laps_text(count: int) -> String:
+	return "1 volta" if count == 1 else "%d voltas" % count
+
+
+func kart_problem() -> String:
+	if players.size() < 2:
+		return "Aguardando mais um piloto."
+	for p in players.values():
+		if not p.has("version"):
+			return "Aguardando a versão de %s." % p.name
+		if Boot.compare(p.version, KART_VERSION) < 0:
+			return "%s precisa atualizar para a versão %s." % [p.name, KART_VERSION]
+	return ""
 
 
 func is_host() -> bool:
@@ -224,7 +319,9 @@ func _rx_hello(player_name: String, skin: String, game_id: String) -> void:
 	if mode != Mode.HOST:
 		return
 	var id := multiplayer.get_remote_sender_id()
-	if game_id != GAME_ID or players.size() >= MAX_PLAYERS or game != null:
+	if players.has(id):
+		return
+	if game_id != GAME_ID or players.size() >= MAX_PLAYERS or game != null or _match_started:
 		_rx_kick.rpc_id(id, "Partida cheia ou já começou." if game_id == GAME_ID else "Versão diferente do jogo.")
 		_peer.disconnect_peer.call_deferred(id)
 		return
@@ -236,7 +333,7 @@ func _rx_hello(player_name: String, skin: String, game_id: String) -> void:
 	_sync_players()
 	_rx_zz_map.rpc_id(id, map)
 	# Aguarde a versão antes de enviar um modo que o cliente possa interpretar errado.
-	if not has_weapons(rules):
+	if not has_weapons(rules) and rules not in [Rules.KART, Rules.BRAWL]:
 		_rx_zz_rules.rpc_id(id, rules)
 	if shuffling:
 		_rx_team_shuffle.rpc_id(id, true)
@@ -256,8 +353,13 @@ func _sync_players() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rx_players(p: Dictionary) -> void:
-	players = p
+	_set_roster(p)
 	players_changed.emit()
+
+
+func _set_roster(p: Dictionary) -> void:
+	players = p
+	kart_laps = int(players.get(1, {}).get("laps", DEFAULT_KART_LAPS))
 
 
 ## Pedido do jogador local para trocar time/skin (o host decide). team = -1 mantém o time.
@@ -277,7 +379,7 @@ func _rx_change(team: int, skin: String) -> void:
 
 
 func _apply_change(id: int, team: int, skin: String) -> void:
-	if not players.has(id):
+	if not players.has(id) or in_garage(id) or _match_started:
 		return
 	var count := 0
 	for pid in players:
@@ -306,14 +408,67 @@ func _rx_z_boost_style(style: int) -> void:
 
 
 func _apply_boost_style(id: int, style: int) -> void:
-	if players.has(id):
+	if players.has(id) and not in_garage(id) and not _match_started:
 		players[id]["boost"] = clampi(style, 0, Car.Boost.size() - 1)
 		_sync_players()
 
 
+func garage_available() -> bool:
+	if mode == Mode.OFFLINE or _match_started or game != null or not players.has(my_id()):
+		return false
+	return mode == Mode.HOST or Boot.compare(players.get(1, {}).get("version", "0.0.0"), GARAGE_VERSION) >= 0
+
+
+func in_garage(id: int) -> bool:
+	return players.has(id) and players[id].get("garage", false)
+
+
+func garage_users() -> PackedStringArray:
+	var names := PackedStringArray()
+	for id in players:
+		if in_garage(id):
+			names.append(players[id]["name"])
+	return names
+
+
+## A janela só abre depois que o host confirmar em _rx_players. Ao fechar,
+## a escolha e a liberação da vaga vão no mesmo pacote confiável.
+func request_garage(open: bool, pilot := "", skin := "", boost := 0) -> void:
+	if not garage_available() or (open and shuffling) or in_garage(my_id()) == open:
+		return
+	if mode == Mode.HOST:
+		_apply_garage(1, open, pilot, skin, boost)
+	elif mode == Mode.CLIENT:
+		_rx_zzz_garage.rpc_id(1, open, pilot, skin, boost)
+
+
+# O sufixo mantém os IDs dos RPCs anteriores. Um cliente só altera a própria vaga.
+@rpc("any_peer", "call_remote", "reliable")
+func _rx_zzz_garage(open: bool, pilot: String, skin: String, boost: int) -> void:
+	_apply_garage(multiplayer.get_remote_sender_id(), open, pilot, skin, boost)
+
+
+func _apply_garage(id: int, open: bool, pilot: String, skin: String, boost: int) -> void:
+	if mode != Mode.HOST or _match_started or game != null or not players.has(id):
+		return
+	if open == in_garage(id) or (open and shuffling):
+		return
+	var p: Dictionary = players[id]
+	if open:
+		p["garage"] = true
+	else:
+		var nick := pilot.replace("\n", " ").replace("\r", " ").strip_edges().left(16)
+		p["name"] = nick if not nick.is_empty() else "Jogador"
+		if skin == skin.get_file() and not skin.contains(":") and skin.get_extension().to_lower() in ["glb", "gltf"]:
+			p["skin"] = skin
+		p["boost"] = clampi(boost, 0, Car.Boost.size() - 1)
+		p.erase("garage")
+	_sync_players()
+
+
 ## Host: sorteia os times de novo. Todos veem a tela "Embaralhando" e, no fim, o mesmo resultado.
 func host_shuffle_teams() -> void:
-	if mode != Mode.HOST or shuffling or game != null or rules == Rules.WINNER_STAYS or players.size() < 2:
+	if mode != Mode.HOST or shuffling or game != null or _match_started or rules in [Rules.WINNER_STAYS, Rules.KART, Rules.BRAWL] or players.size() < 2 or not garage_users().is_empty():
 		return
 	_shuffle_left = SHUFFLE_TIME
 	_rx_team_shuffle.rpc(true)
@@ -359,10 +514,10 @@ func _rx_team_shuffle(running: bool) -> void:
 
 ## Host: troca o mapa da próxima partida e avisa todo mundo.
 func host_set_map(id: String) -> void:
-	if mode != Mode.HOST or game != null:
+	if _preset_room or rules in [Rules.KART, Rules.BRAWL] or mode != Mode.HOST or game != null:
 		return
 	var battle := rules == Rules.TWISTED_METAL
-	if id == Maps.PORT and not battle:
+	if id not in Maps.for_rules(rules):
 		return
 	choose_map(id, battle)
 	_publish_map(selected_map(battle))
@@ -377,10 +532,22 @@ func _publish_map(id: String) -> void:
 ## Nome escolhido para ficar por último na ordem alfabética (veja _rx_team_shuffle).
 @rpc("authority", "call_remote", "reliable")
 func _rx_zz_map(id: String) -> void:
+	if id in Maps.BRAWL_LIST:
+		if rules == Rules.BRAWL:
+			map = id
+			map_changed.emit()
+		else:
+			_pending_ring = id
+		return
+	if rules == Rules.BRAWL or (id == Maps.MARSH and rules != Rules.TEAMS):
+		return
+	if id in Maps.KART_LIST and rules != Rules.KART:
+		_pending_track = id
+		return # O modo só é confirmado depois de verificar a versão.
 	_pending_port = id == Maps.PORT and rules != Rules.TWISTED_METAL
 	if _pending_port:
 		return
-	map = Maps.valid(id, rules == Rules.TWISTED_METAL)
+	map = Maps.valid_track(id) if rules == Rules.KART else Maps.valid(id, rules == Rules.TWISTED_METAL)
 	map_changed.emit()
 
 
@@ -438,12 +605,14 @@ func next_rules(step: int) -> Rules:
 
 ## Host: troca o modo de jogo da próxima partida e avisa todo mundo.
 func host_set_rules(r: Rules) -> void:
-	if mode != Mode.HOST or game != null or shuffling or r == rules:
+	if _preset_room or mode != Mode.HOST or game != null or shuffling or r == rules:
 		return
 	if not _rules_available(r):
 		return
 	rules = r
 	var next_map := selected_map(rules == Rules.TWISTED_METAL)
+	if next_map not in Maps.for_rules(rules):
+		next_map = Maps.FARIAS
 	# Uma preferência salva no modo contra bots não deve impedir uma sala
 	# com versões anteriores de entrar no combate dos mapas originais.
 	if next_map == Maps.PORT:
@@ -464,7 +633,7 @@ func host_set_rules(r: Rules) -> void:
 ## Uma entrada ainda sem versão não desfaz a escolha do host. A partida fica
 ## bloqueada até chegar a confirmação da versão de todos os jogadores.
 func _check_rules() -> void:
-	if mode != Mode.HOST or game != null:
+	if _preset_room or mode != Mode.HOST or game != null:
 		return
 	if rules == Rules.WINNER_STAYS and stays_problem() != "":
 		host_set_rules(Rules.TEAMS)
@@ -478,12 +647,23 @@ func _check_rules() -> void:
 ## Nomes escolhidos para ficar por último na ordem alfabética (veja _rx_team_shuffle).
 @rpc("authority", "call_remote", "reliable")
 func _rx_zz_rules(r: int) -> void:
+	if r == Rules.KART and mode == Mode.CLIENT and Boot.compare(players.get(1, {}).get("version", "0.0.0"), KART_VERSION) < 0:
+		_fail("O host precisa atualizar para a versão %s para jogar a corrida." % KART_VERSION)
+		return
 	rules = (r if r >= 0 and r < Rules.size() else Rules.TEAMS) as Rules
-	if _pending_port and rules == Rules.TWISTED_METAL:
+	if rules == Rules.BRAWL:
+		_rx_zz_map(_pending_ring if _pending_ring != "" else (map if map in Maps.BRAWL_LIST else Maps.TEMPLE))
+	elif rules == Rules.KART:
+		_rx_zz_map(Maps.valid_track(_pending_track if _pending_track != "" else map))
+	elif _pending_port and rules == Rules.TWISTED_METAL:
 		_rx_zz_map(Maps.PORT)
-	elif map == Maps.PORT and rules != Rules.TWISTED_METAL:
+	elif map in Maps.BRAWL_LIST or (map == Maps.MARSH and rules != Rules.TEAMS):
+		_rx_zz_map(Maps.FARIAS)
+	elif map in Maps.KART_LIST or (map == Maps.PORT and rules != Rules.TWISTED_METAL):
 		_rx_zz_map(Maps.valid(map))
 	_pending_port = false
+	_pending_ring = ""
+	_pending_track = ""
 	rules_changed.emit()
 
 
@@ -494,21 +674,49 @@ func _rx_zz_version(version: String) -> void:
 	if mode == Mode.HOST and players.has(id) and Boot.is_version(version):
 		players[id]["version"] = version
 		_sync_players()
-		if has_weapons(rules) and game == null and Boot.compare(version, COMBAT_VERSIONS[rules]) >= 0:
+		if (rules == Rules.BRAWL or map == Maps.MARSH) and game == null:
+			if Boot.compare(version, ARENA_VERSION) < 0:
+				_rx_kick.rpc_id(id, "Esta arena requer a versão %s. Use Verificar atualizações." % ARENA_VERSION)
+				if _peer:
+					_peer.disconnect_peer.call_deferred(id)
+				return
 			_rx_zz_rules.rpc_id(id, rules)
+		elif rules == Rules.KART and game == null:
+			if Boot.compare(version, KART_VERSION) < 0:
+				_rx_kick.rpc_id(id, "A corrida requer a versão %s. Use Verificar atualizações." % KART_VERSION)
+				if _peer:
+					_peer.disconnect_peer.call_deferred(id)
+				return
+			_rx_zz_rules.rpc_id(id, rules)
+		elif has_weapons(rules) and game == null and Boot.compare(version, COMBAT_VERSIONS[rules]) >= 0:
+			_rx_zz_rules.rpc_id(id, rules)
+
+
+func arena_problem() -> String:
+	if rules != Rules.BRAWL and map != Maps.MARSH:
+		return ""
+	if rules == Rules.BRAWL and players.size() < 2:
+		return "Aguardando mais um piloto."
+	for p in players.values():
+		if Boot.compare(p.get("version","0.0.0"), ARENA_VERSION) < 0:
+			return "%s precisa da versão %s ou mais recente." % [p.name, ARENA_VERSION]
+	return ""
 
 
 ## Host: começa a partida para todo mundo.
 func host_start_game() -> void:
-	if mode != Mode.HOST or game != null or shuffling:
+	if mode != Mode.HOST or game != null or _match_started or shuffling or not garage_users().is_empty():
 		return
-	if map == Maps.PORT:
-		if rules != Rules.TWISTED_METAL:
+	if map not in Maps.for_rules(rules) or arena_problem() != "":
+		return
+	if rules == Rules.KART and kart_problem() != "":
+		return
+	if rules == Rules.WINNER_STAYS and stays_problem() != "":
+		return
+	# Ainda não há vaga para um peer que não enviou o "hello".
+	for id in multiplayer.get_peers():
+		if not players.has(id):
 			return
-		# Um peer pode estar conectado, mas ainda sem o "hello" e a versão.
-		for id in multiplayer.get_peers():
-			if not players.has(id):
-				return
 	if has_weapons(rules) and combat_problem(rules, true) != "":
 		return
 	match_seed = randi()
@@ -523,10 +731,11 @@ func host_start_game() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rx_start(p: Dictionary, seed_value: int) -> void:
-	players = p
+	_match_started = true
+	_set_roster(p)
 	match_seed = seed_value
 	game_starting.emit()
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	get_tree().change_scene_to_file(match_scene())
 
 
 func back_to_lobby() -> void:
@@ -537,6 +746,7 @@ func back_to_lobby() -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rx_back_to_lobby() -> void:
+	_match_started = false
 	game = null
 	_check_rules()   # alguém pode ter saído durante a partida
 	get_tree().change_scene_to_file("res://scenes/lobby.tscn")
@@ -611,7 +821,7 @@ func _process(delta: float) -> void:
 		_broadcast_timer -= delta
 		if _broadcast_timer <= 0.0:
 			_broadcast_timer = 1.0
-			var msg := JSON.stringify({"game": GAME_ID, "name": local_name, "players": players.size()})
+			var msg := JSON.stringify({"game": GAME_ID, "name": local_name, "players": players.size(), "rules": rules, "map": map})
 			_broadcast.put_packet(msg.to_utf8_buffer())
 	# Cliente escuta anúncios
 	if _listen != null:
@@ -621,7 +831,7 @@ func _process(delta: float) -> void:
 			var ip := _listen.get_packet_ip()
 			var data = JSON.parse_string(pkt.get_string_from_utf8())
 			if data is Dictionary and data.get("game", "") == GAME_ID:
-				found_servers[ip] = {"name": str(data.get("name", "?")), "players": int(data.get("players", 0)), "time": Time.get_ticks_msec()}
+				found_servers[ip] = {"name": str(data.get("name", "?")), "players": int(data.get("players", 0)), "rules": clampi(int(data.get("rules", 0)), 0, Rules.size() - 1), "map": str(data.get("map","")), "time": Time.get_ticks_msec()}
 				changed = true
 		for ip in found_servers.keys():
 			if Time.get_ticks_msec() - found_servers[ip]["time"] > 4000:

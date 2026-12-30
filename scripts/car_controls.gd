@@ -9,6 +9,7 @@ var yaw := 0.0        # -1 esquerda .. 1 direita
 var roll := 0.0       # -1 gira para a esquerda .. 1 para a direita
 var gun := false
 var bazooka := false
+var discard := false    # só na corrida, descarta o item guardado ou ativo
 var jump := false
 var boost := false
 var handbrake := false  # powerslide no chão
@@ -29,7 +30,7 @@ func write(buf: StreamPeerBuffer) -> void:
 	buf.put_8(int(round(yaw * 127.0)))
 	buf.put_8(int(round(roll * 127.0)))
 	buf.put_u8((1 if jump else 0) | (2 if boost else 0) | (4 if handbrake else 0)
-			| (8 if gun else 0) | (16 if bazooka else 0))
+			| (8 if gun else 0) | (16 if bazooka else 0) | (32 if discard else 0))
 
 
 static func read(buf: StreamPeerBuffer) -> CarControls:
@@ -45,6 +46,7 @@ static func read(buf: StreamPeerBuffer) -> CarControls:
 	c.handbrake = b & 4 != 0
 	c.gun = b & 8 != 0
 	c.bazooka = b & 16 != 0
+	c.discard = b & 32 != 0
 	return c
 
 
@@ -65,6 +67,7 @@ func copy() -> CarControls:
 	c.roll = roll
 	c.gun = gun
 	c.bazooka = bazooka
+	c.discard = discard
 	c.jump = jump
 	c.boost = boost
 	c.handbrake = handbrake

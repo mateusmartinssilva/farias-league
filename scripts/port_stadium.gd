@@ -55,6 +55,11 @@ func set_focus(pos: Vector3) -> void:
 	_cargo_material.set_shader_parameter("focus", pos if pos.is_finite() else Vector3(0,-1000,0))
 
 
+## Seis posições globais na ordem das câmeras locais. O shader escolhe a da vista atual.
+func set_local_focus(positions: PackedVector3Array) -> void:
+	_cargo_material.set_shader_parameter("local_focus", positions)
+
+
 func _load_cargo() -> void:
 	var count := 0
 	for bounds: AABB in PortLayout.BOXES:

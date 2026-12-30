@@ -17,6 +17,10 @@ var show_name := true
 var is_local := false
 
 var _skin: Node3D
+var _wick: SkinLoader.Wick
+var _rex := false
+var _rex_step := -1
+var _rex_sound: AudioStreamPlayer3D
 var _wheels := [null, null, null, null]
 var _wheel_base := []
 var _anim: AnimationPlayer        # só nas skins que têm animação
@@ -74,6 +78,24 @@ func set_skin(file_name: String) -> void:
 		actual = ""
 		_skin = _fallback_skin()
 	add_child(_skin)
+	_rex = actual == "woody_rex.glb"
+	_rex_step = -1
+	if _rex_sound:
+		_rex_sound.stop()
+		_rex_sound.queue_free()
+		_rex_sound = null
+	if _rex:
+		_rex_sound = AudioStreamPlayer3D.new()
+		_rex_sound.stream = Sfx.get_stream("wick_step")
+		_rex_sound.bus = "Engine"
+		_rex_sound.unit_size = 10.0 if is_local else 3.5
+		_rex_sound.max_distance = 35.0
+		_rex_sound.max_polyphony = 2
+		_rex_sound.volume_db = -8.0
+		add_child(_rex_sound)
+	_wick = _skin as SkinLoader.Wick
+	if _wick:
+		_wick.attach_car(is_local)
 	_wheels = SkinLoader.find_wheels(_skin)
 	_anim = SkinLoader.find_animation(_skin)
 	_wheel_base = []
@@ -156,8 +178,16 @@ func _build_exhaust(file: String) -> void:
 	_boost_root = Node3D.new()
 	_boost_root.name = "Exhaust"
 	var ports := Exhaust.ports(file, _skin)
-	# A hélice acompanha a suspensão. Preso à carroceria, o efeito não gira com as pás.
-	var mount := _skin.find_child("Corpo", true, false) as Node3D if file == "bob_esponja.glb" else null
+	var mount: Node3D
+	match file:
+		"bob_esponja.glb":
+			# A hélice acompanha a suspensão, sem girar os efeitos com as pás.
+			mount = _skin.find_child("Corpo", true, false) as Node3D
+		"john_wick.glb":
+			# Os dois propulsores acompanham o mesmo movimento das costas.
+			mount = _skin.find_child("WickSpine", true, false) as Node3D
+		"woody_rex.glb":
+			mount = _skin.find_child("Rex", true, false) as Node3D
 	add_child(_boost_root)
 	if mount != null:
 		# Só o marcador fica na skin, para as chamas não alterarem suas dimensões.
@@ -245,7 +275,7 @@ func _build_sounds() -> void:
 	_engine.bus = "Engine"
 	_engine.unit_size = 5.0 if not is_local else 14.0
 	_engine.volume_db = -8.0
-	_engine.autoplay = true
+	_engine.autoplay = _wick == null and not _rex
 	add_child(_engine)
 	_boost_snd = AudioStreamPlayer3D.new()
 	_boost_snd.stream = Sfx.get_stream("boost")
@@ -363,8 +393,9 @@ func _update_audio_and_effects() -> void:
 	var active := not physics.is_demoed
 	var speed := physics.vel.length()
 	var sp := clampf(speed / RL.CAR_MAX_SPEED, 0.0, 1.0)
-	if _engine.playing != active:
-		_engine.playing = active
+	var engine_on := active and _wick == null and not _rex
+	if _engine.playing != engine_on:
+		_engine.playing = engine_on
 	# Motor (arquivo alto e constante): tom e volume sobem com a velocidade e o acelerador
 	var thr := absf(physics.last_controls.throttle)
 	_engine.pitch_scale = 0.75 + sp * 0.75 + thr * 0.08 + (0.1 if not physics.is_on_ground else 0.0)
@@ -425,13 +456,30 @@ func _update_audio_and_effects() -> void:
 ## Skins animadas: "Idle" parado, "Drive" andando ou no ar e "Jump" ao pular ou dar flip.
 ## Chamado antes dos sons, que guardam o estado anterior do pulo em _prev_jump.
 func _update_animation() -> void:
-	if _anim == null or physics.is_demoed:
+	if _wick:
+		# Em uma partida offline pausada a arena ainda sincroniza a última posição.
+		if Net.mode == Net.Mode.OFFLINE and get_parent().get("paused") == true:
+			return
+		_wick.drive(physics, get_physics_process_delta_time())
 		return
+	if _anim == null or physics.is_demoed:
+		if _rex:
+			_rex_sound.stop()
+			_rex_step = -1
+		return
+	if _rex:
+		if Net.mode == Net.Mode.OFFLINE and get_parent().get("paused") == true:
+			_anim.speed_scale = 0.0
+			_rex_step = -1
+			return
+		_update_rex_stride()
 	_jump_time -= get_physics_process_delta_time()
 	var jumped: bool = (physics.has_jumped and not _prev_jump[0]) or (physics.has_double_jumped and not _prev_jump[1]) \
 			or (physics.has_flipped and not _prev_jump[2])
 	if jumped and _anim.has_animation("Jump"):
 		_jump_time = 0.4
+		if _rex:
+			_anim.speed_scale = 1.0
 		_anim.stop(true)
 		_anim.play("Jump", 0.1)
 		return
@@ -440,6 +488,20 @@ func _update_animation() -> void:
 	var clip := "Idle" if physics.is_on_ground and physics.vel.length() < 1.0 else "Drive"
 	if _anim.current_animation != clip and _anim.has_animation(clip):
 		_anim.play(clip, 0.25)
+
+
+func _update_rex_stride() -> void:
+	# O ciclo de corrida de dois segundos contém quatro passadas de cada pé.
+	if _anim.current_animation != "Drive" or not physics.is_on_ground:
+		_anim.speed_scale = 1.0
+		_rex_step = -1
+		return
+	_anim.speed_scale = clampf(.48 + physics.vel.length() * .065, .5, 1.85)
+	var step := floori(_anim.current_animation_position * 4.0)
+	if step != _rex_step and _rex_step >= 0 and is_visible_in_tree():
+		_rex_sound.pitch_scale = .68 if step % 2 else .74
+		_rex_sound.play()
+	_rex_step = step
 
 
 func toggle_hitbox() -> void:

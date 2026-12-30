@@ -4,22 +4,17 @@ extends Control
 
 var stage: MenuStage
 var pages := {}
-var name_edit: LineEdit
+const GarageForm := preload("res://scripts/garage_form.gd")
+var garage: GarageForm
 var ip_edit: LineEdit
 var server_list: ItemList
-var skin_label: Label
 var toast: Label
 var player_card: Label
 var _server_ips: Array[String] = []
-var _skins := PackedStringArray()
-var _skin_index := 0
-var _preview_team := 0
 var _toast_time := 0.0
 var _bot_cfg := {"per_team": 2, "level": 1, "team": 0, "rules": Net.Rules.TEAMS}
-var _bot_buttons := {}
-var _bot_tip: Label
-var _map_buttons := {}
-var _map_header: Label
+const MatchSetup := preload("res://scripts/match_setup.gd")
+var _match_setup: MatchSetup
 var tip_label: Label
 var _tip_i := 0
 var _tip_time := 0.0
@@ -27,6 +22,10 @@ var card_name: Label
 var card_car: Label
 var card_stripe: ColorRect
 var card_panel: Control
+var _navigation: VBoxContainer
+const LocalSetup := preload("res://scripts/local_setup.gd")
+var _local_setup: LocalSetup
+var _local_button: Button
 var update_status: Label
 var update_bar: ProgressBar
 var update_ip: LineEdit
@@ -57,30 +56,33 @@ func _ready() -> void:
 	var logo := UI.logo(74)
 	logo.position = Vector2(70, 34)
 	add_child(logo)
-	var tag := UI.label("FUTEBOL DE CARRO  ·  LAN  ·  VERSÃO " + Boot.version, 15, Color(1, 1, 1, 0.45))
+	var tag := UI.label("FUTEBOL  ·  COMBATE  ·  KART  ·  LUTA  ·  VERSÃO " + Boot.version, 15, Color(1, 1, 1, 0.45))
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	tag.position = Vector2(74, 178)
 	add_child(tag)
 
 	# Menu lateral
 	var nav := VBoxContainer.new()
+	_navigation = nav
 	nav.add_theme_constant_override("separation", 5)
 	nav.position = Vector2(70, 208)
 	nav.custom_minimum_size = Vector2(440, 0)
 	add_child(nav)
+	_local_button = UI.nav_button("Multiplayer local", _open_local, "De 2 a 6 jogadores neste PC", "◫", UI.ACCENT)
 	var buttons := [
-		UI.nav_button("Jogar contra bots", func(): _show_page("bots"), "Futebol, Misto ou Twisted Metal", "▶", UI.ACCENT2),
-		UI.nav_button("Treino", _on_training, "Campo livre, sozinho", "◎"),
-		UI.nav_button("Hospedar partida", _on_host, "Crie a sala para os amigos na rede", "⌂"),
+		UI.nav_button("Jogar contra bots", _open_match.bind("bots"), "Futebol, combate, kart ou luta de pilotos", "▶", UI.ACCENT2),
+		_local_button,
+		UI.nav_button("Treino", _open_match.bind("training"), "Campo livre, sozinho", "◎"),
+		UI.nav_button("Hospedar partida", _open_match.bind("host"), "Crie a sala para os amigos na rede", "⌂"),
 		UI.nav_button("Entrar numa partida", func(): _show_page("join"), "Partidas abertas na rede", "⇥"),
-		UI.nav_button("Garagem", func(): _show_page("garage"), "Seu nome e seu carro", "✦"),
+		UI.nav_button("Garagem", func(): _show_page("garage"), "Seu carro, sua bola e seu nome", "✦"),
 		UI.nav_button("Configurações", func(): add_child(SettingsPanel.new()), "Câmera, controles, som e vídeo", "⚙"),
 		UI.nav_button("Verificar atualizações", _on_check_updates, "Baixa a versão mais nova de quem está na rede", "↻"),
 	]
 	for b in buttons:
 		nav.add_child(b)
 	nav.add_child(UI.spacer(2))
-	var quit := UI.nav_button("Sair", func(): get_tree().quit(), "", "✕", Color(1, 0.45, 0.45))
+	var quit := UI.nav_button("Sair", _quit_game, "", "✕", Color(1, 0.45, 0.45))
 	nav.add_child(quit)
 	buttons.append(quit)
 	UI.stagger_in(buttons)
@@ -88,7 +90,6 @@ func _ready() -> void:
 	UI.pop_in(logo, -50.0)
 
 	_build_join_page()
-	_build_bots_page()
 	_build_garage_page()
 	_build_update_page()
 
@@ -102,6 +103,8 @@ func _ready() -> void:
 	toast.offset_bottom = -80
 	toast.autowrap_mode = TextServer.AUTOWRAP_WORD
 	add_child(toast)
+	Settings.menu_track_changed.connect(_play_music)
+	_play_music()
 	# Dicas que vão trocando (canto inferior esquerdo)
 	var tip_box := HBoxContainer.new()
 	tip_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -132,7 +135,7 @@ func _ready() -> void:
 	Net.servers_changed.connect(_refresh_servers)
 	Net.start_listening()
 	_refresh_servers()
-	_reload_skins()
+	garage.refresh(0)
 	_show_page("")
 	if Net.has_meta("menu_message"):
 		_show_toast(Net.get_meta("menu_message"))
@@ -142,6 +145,11 @@ func _ready() -> void:
 		Boot.notice = ""
 	get_tree().create_timer(1.0).timeout.connect(Boot.confirm_update)
 	_auto_test_args.call_deferred()
+
+
+func _play_music() -> void:
+	if not Settings.play_menu_music():
+		_show_toast("Não foi possível tocar a faixa escolhida. Usando a música padrão.")
 
 
 func _process(delta: float) -> void:
@@ -158,7 +166,83 @@ func _process(delta: float) -> void:
 		toast.modulate.a = clampf(_toast_time, 0.0, 1.0)
 
 
+func _open_local() -> void:
+	_open_match("local")
+
+
+func _open_match(kind: String) -> void:
+	if is_instance_valid(_local_setup) or is_instance_valid(_match_setup):
+		return
+	_show_page("")
+	_navigation.hide()
+	card_panel.hide()
+	tip_label.get_parent().hide()
+	_match_setup = MatchSetup.new()
+	_match_setup.kind = kind
+	_match_setup.preview.connect(func(id: String, ball: bool):
+		if id != "":
+			stage.set_map(id)
+		stage.show_ball(ball))
+	_match_setup.dismissed.connect(_close_match)
+	_match_setup.confirmed.connect(_selected_match)
+	add_child(_match_setup)
+
+
+func _close_match() -> void:
+	var source := _match_setup.kind
+	_match_setup.hide()
+	_match_setup.queue_free()
+	_match_setup = null
+	tip_label.get_parent().show()
+	stage.set_map(Net.selected_map(false))
+	_show_page("")
+	var index: int = {"bots":0, "local":1, "training":2, "host":3}[source]
+	_navigation.get_child(index).grab_focus()
+
+
+func _selected_match(kind: String, rules: int, arena: String, config: Dictionary) -> void:
+	if arena not in Maps.for_rules(rules):
+		return
+	if kind == "local":
+		_match_setup.hide()
+		_local_setup = LocalSetup.new()
+		_local_setup._rules = rules
+		_local_setup._map_id = arena
+		_local_setup._laps = config.laps
+		_local_setup.dismissed.connect(func():
+			_local_setup = null
+			_match_setup.show()
+			_match_setup._show_step(1))
+		_local_setup.start_requested.connect(_start_local.bind(config.laps))
+		add_child(_local_setup)
+		return
+	if rules not in [Net.Rules.KART, Net.Rules.BRAWL]:
+		Net.choose_map(arena, rules == Net.Rules.TWISTED_METAL)
+	match kind:
+		"bots":
+			_bot_cfg = config
+			_bot_cfg["rules"] = rules
+			_bot_cfg["map"] = arena
+			_on_bots()
+		"host":
+			_on_host(rules, arena, config.laps)
+		"training":
+			_on_training()
+
+
+func _start_local(roster: Array, map_id: String, rules: int, laps := Net.DEFAULT_KART_LAPS) -> void:
+	if Net.start_local(roster, map_id, rules, laps):
+		get_tree().change_scene_to_file(Net.match_scene())
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if is_instance_valid(_local_setup) or is_instance_valid(_match_setup):
+		return
+	if event is InputEventJoypadButton and event.pressed and _navigation.visible \
+			and get_viewport().gui_get_focus_owner() == null and card_panel.visible \
+			and not (get_child(-1) is SettingsPanel):
+		_local_button.grab_focus()
+		return
 	if event.is_action_pressed("pause"):
 		_show_page("")
 
@@ -201,17 +285,16 @@ func _page_panel(key: String, title: String) -> VBoxContainer:
 
 
 func _show_page(key: String) -> void:
+	if key != "garage" and pages["garage"].visible:
+		Net.save_settings()
 	for k in pages:
 		var was: bool = pages[k].visible
 		pages[k].visible = k == key
 		if k == key and not was:
 			UI.pop_in(pages[k])
+	_navigation.visible = key != "garage"
 	stage.set_focus(key == "garage")
-	stage.show_ball(key != "bots" or _bot_cfg["rules"] != Net.Rules.TWISTED_METAL)
-	if key == "bots":
-		_refresh_maps()
-	elif _bot_cfg["rules"] == Net.Rules.TWISTED_METAL:
-		stage.set_map(Net.selected_map(false))
+	stage.show_ball(true)
 	if card_panel:
 		card_panel.visible = key == ""
 	if key == "join":
@@ -249,77 +332,12 @@ func _build_join_page() -> void:
 
 func _build_garage_page() -> void:
 	var v := _page_panel("garage", "Garagem")
-	v.add_child(UI.header("Seu nome"))
-	name_edit = LineEdit.new()
-	name_edit.text = Net.local_name
-	name_edit.max_length = 16
-	name_edit.custom_minimum_size = Vector2(0, 50)
-	name_edit.add_theme_font_size_override("font_size", 24)
-	name_edit.text_changed.connect(func(t):
-		Net.local_name = t if t.strip_edges() != "" else "Jogador"
-		_update_card())
-	v.add_child(name_edit)
-	v.add_child(UI.spacer(6))
-	v.add_child(UI.header("Carro"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	var prev := UI.button("◀", func(): _step_skin(-1), 56, 22)
-	prev.custom_minimum_size = Vector2(70, 56)
-	row.add_child(prev)
-	skin_label = UI.label("", 28, Color.WHITE)
-	skin_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(skin_label)
-	var nxt := UI.button("▶", func(): _step_skin(1), 56, 22)
-	nxt.custom_minimum_size = Vector2(70, 56)
-	row.add_child(nxt)
-	v.add_child(row)
-	var colors := HBoxContainer.new()
-	colors.add_theme_constant_override("separation", 10)
-	for team in [0, 1]:
-		var cb := UI.button("Ver em azul" if team == 0 else "Ver em laranja", func():
-			_preview_team = team
-			_update_preview(), 46, 18)
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cb.add_theme_color_override("font_color", Car.TEAM_COLORS[team].lightened(0.45))
-		colors.add_child(cb)
-	v.add_child(colors)
-	v.add_child(UI.spacer(6))
-	v.add_child(UI.header("Propulsor"))
-	var boosts := HBoxContainer.new()
-	boosts.add_theme_constant_override("separation", 10)
-	var group := ButtonGroup.new()
-	for style in [Car.Boost.FIRE, Car.Boost.SMOKE]:
-		var bb := UI.button("Fogo" if style == Car.Boost.FIRE else "Fumaça", func():
-			Net.local_boost = style
-			Net.save_settings(), 46, 18)
-		bb.toggle_mode = true
-		bb.button_group = group
-		bb.button_pressed = Net.local_boost == style
-		bb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		boosts.add_child(bb)
-	v.add_child(boosts)
-	v.add_child(UI.spacer(6))
-	v.add_child(UI.header("Skins"))
-	var tip := UI.label("Coloque arquivos .glb na pasta de skins e clique em Recarregar.", 16, UI.TEXT_DIM)
-	tip.custom_minimum_size = Vector2(520, 0)   # largura fixa: sem ela o texto estica o painel
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
-	v.add_child(tip)
-	var r2 := HBoxContainer.new()
-	r2.add_theme_constant_override("separation", 10)
-	var f := UI.button("Abrir pasta de skins", func(): OS.shell_open(SkinLoader.skins_dir()), 46, 18)
-	f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r2.add_child(f)
-	var rl := UI.button("Recarregar", _reload_skins, 46, 18)
-	rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	r2.add_child(rl)
-	v.add_child(r2)
-	var fill := Control.new()
-	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(fill)
-	v.add_child(UI.button("PRONTO", func():
-		Net.save_settings()
-		_show_page(""), 54, 22))
+	garage = GarageForm.new()
+	garage.stage = stage
+	pages["garage"].hide()
+	garage.changed.connect(_update_card)
+	garage.done.connect(func(): _show_page(""))
+	v.add_child(garage)
 
 
 func _build_update_page() -> void:
@@ -396,8 +414,9 @@ func _auto_test_args() -> void:
 		"--autojoin":
 			_join(args[1])
 		"--botshot":
-			_refresh_bot_buttons()
-			_show_page("bots")
+			_open_match("bots")
+			_match_setup._pick_mode(_bot_cfg["rules"])
+			_match_setup._pick_map(_match_setup.arena)
 			await get_tree().create_timer(1.5).timeout
 			get_viewport().get_texture().get_image().save_png(args[1])
 			get_tree().quit()
@@ -441,13 +460,20 @@ func _auto_test_args() -> void:
 			var keep: String = Net.local_skin
 			_show_page("garage")
 			for team in 2:
-				_preview_team = team
-				for i in _skins.size():
-					_choose_skin(i)
+				garage.preview_team = team
+				for i in garage.skins.size():
+					garage.choose_skin(i)
 					await get_tree().create_timer(1.5).timeout
-					get_viewport().get_texture().get_image().save_png(args[1].path_join("garage_%s_%d.png" % [_skins[i].get_basename(), team]))
+					get_viewport().get_texture().get_image().save_png(args[1].path_join("garage_%s_%d.png" % [garage.skins[i].get_basename(), team]))
 			Net.local_skin = keep
 			get_tree().quit()
+
+
+func _quit_game() -> void:
+	Settings.stop_menu_music()
+	# Deixe o mixer encerrar a faixa em loop antes do fechamento da janela.
+	await get_tree().create_timer(.12).timeout
+	get_tree().quit()
 
 
 func _exit_tree() -> void:
@@ -456,34 +482,10 @@ func _exit_tree() -> void:
 
 
 # ---------------------------------------------------------------- Garagem
-func _reload_skins() -> void:
-	_skins = SkinLoader.list_skins()
-	if _skins.is_empty():
-		_skins.append(SkinLoader.DEFAULT_SKIN)
-	_skin_index = maxi(_skins.find(Net.local_skin), 0)
-	_choose_skin(_skin_index)
-
-
-func _step_skin(d: int) -> void:
-	_choose_skin(wrapi(_skin_index + d, 0, _skins.size()))
-
-
-func _choose_skin(i: int) -> void:
-	_skin_index = i
-	Net.local_skin = _skins[i]
-	skin_label.text = SkinLoader.display_name(_skins[i])
-	_update_preview()
-	_update_card()
-
-
-func _update_preview() -> void:
-	stage.set_cars([{"skin": Net.local_skin, "team": _preview_team}])
-
-
 func _update_card() -> void:
 	card_name.text = Net.local_name
 	card_car.text = SkinLoader.display_name(Net.local_skin).to_upper()
-	card_stripe.color = Car.TEAM_COLORS[_preview_team]
+	card_stripe.color = Car.TEAM_COLORS[garage.preview_team]
 
 
 ## Cartão do piloto no canto inferior direito.
@@ -541,7 +543,7 @@ func _refresh_servers() -> void:
 	_server_ips.clear()
 	for ip in Net.found_servers:
 		var s: Dictionary = Net.found_servers[ip]
-		server_list.add_item("  %s   ·   %d/4 jogadores   ·   %s" % [s["name"], s["players"], ip])
+		server_list.add_item("  %s   ·   %d/4   ·   %s   ·   %s" % [s["name"], s["players"], Net.RULES_NAMES[s.get("rules", 0)], ip])
 		_server_ips.append(ip)
 	if _server_ips.is_empty():
 		server_list.add_item("  Procurando partidas na rede...")
@@ -554,118 +556,18 @@ func _on_training() -> void:
 	get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 
-func _build_bots_page() -> void:
-	var v := _page_panel("bots", "Jogar contra bots")
-	v.add_theme_constant_override("separation", 8)
-	_bot_choice(v, "Modo de jogo", "rules", [
-		[Net.Rules.TEAMS, "Futebol"],
-		[Net.Rules.MIXED, Net.RULES_NAMES[Net.Rules.MIXED]],
-		[Net.Rules.TWISTED_METAL, Net.RULES_NAMES[Net.Rules.TWISTED_METAL]],
-	])
-	_bot_tip = UI.label("", 16, UI.TEXT_DIM)
-	_bot_tip.custom_minimum_size = Vector2(520, 46)
-	_bot_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_bot_tip.autowrap_mode = TextServer.AUTOWRAP_WORD
-	v.add_child(_bot_tip)
-	_bot_choice(v, "Formato", "per_team", [[1, "1 x 1"], [2, "2 x 2"], [3, "3 x 3"]])
-	_bot_choice(v, "Dificuldade", "level", [[0, "Fácil\nlentos, sem boost"], [1, "Médio\njogam o básico"], [2, "Difícil\nrápidos, dão flip"]])
-	_bot_choice(v, "Seu time", "team", [[0, "Azul"], [1, "Laranja"]])
-	_map_choice(v)
-	var fill := Control.new()
-	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(fill)
-	v.add_child(UI.button("JOGAR", _on_bots, 58, 24))
-	_refresh_bot_buttons()
-
-
-## Linha de botões de escolha (um fica marcado).
-func _bot_choice(v: VBoxContainer, title: String, key: String, options: Array) -> void:
-	v.add_child(UI.header(title))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	for o in options:
-		var value: int = o[0]
-		var b := UI.button(o[1], func():
-			_bot_cfg[key] = value
-			_refresh_bot_buttons(), 64 if "\n" in o[1] else 50, 16 if "\n" in o[1] else 20)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.toggle_mode = true
-		row.add_child(b)
-		_bot_buttons[[key, value]] = b
-	v.add_child(row)
-
-
-## Os mapas comuns também ficam disponíveis para treino e para hospedar.
-func _map_choice(v: VBoxContainer) -> void:
-	_map_header = UI.header("")
-	v.add_child(_map_header)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	var group := ButtonGroup.new()
-	for id in Maps.available(true):
-		var b := UI.button(Maps.NAMES[id], func():
-			Net.choose_map(id, _bot_cfg["rules"] == Net.Rules.TWISTED_METAL)
-			_refresh_maps(), 50, 20)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.toggle_mode = true
-		b.button_group = group
-		# Folga para quatro nomes completos na mesma linha, sem aumentar o painel.
-		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-			var style := theme.get_stylebox(state, "Button").duplicate() as StyleBoxFlat
-			style.content_margin_left = 9
-			style.content_margin_right = 9
-			b.add_theme_stylebox_override(state, style)
-		b.toggled.connect(func(on: bool): b.add_theme_color_override("font_color", Color.WHITE if on else UI.TEXT_DIM))
-		_map_buttons[id] = b
-		row.add_child(b)
-	v.add_child(row)
-
-
-func _refresh_maps() -> void:
-	var battle: bool = _bot_cfg["rules"] == Net.Rules.TWISTED_METAL
-	var selected := Net.selected_map(battle)
-	var choices := Maps.available(battle)
-	_map_header.text = "MAPA  ·  PORTO DE FERRO EXCLUSIVO DESTE MODO" if battle else "MAPA (VALE TAMBÉM PARA O TREINO)"
-	for id in _map_buttons:
-		var b: Button = _map_buttons[id]
-		b.visible = id in choices
-		b.add_theme_font_size_override("font_size", 16 if battle else 20)
-		b.button_pressed = id == selected
-		b.add_theme_color_override("font_color", Color.WHITE if b.button_pressed else UI.TEXT_DIM)
-	if pages["bots"].visible:
-		stage.set_map(selected)
-
-
-func _refresh_bot_buttons() -> void:
-	stage.show_ball(_bot_cfg["rules"] != Net.Rules.TWISTED_METAL)
-	_refresh_maps()
-	match _bot_cfg["rules"]:
-		Net.Rules.TWISTED_METAL:
-			_bot_tip.text = "5 min sem bola. Vence o time com mais eliminações.\n" + Net.TWISTED_CONTROLS
-		Net.Rules.MIXED:
-			_bot_tip.text = "Futebol com armas. Vence quem fizer mais gols em 5 min.\n" + Net.TWISTED_CONTROLS
-		_:
-			_bot_tip.text = "Partida de futebol de 5 minutos contra bots. Vence quem fizer mais gols."
-	for k in _bot_buttons:
-		var b: Button = _bot_buttons[k]
-		var on: bool = _bot_cfg[k[0]] == k[1]
-		b.set_pressed_no_signal(on)
-		var col: Color = Color.WHITE if on else UI.TEXT_DIM
-		if k[0] == "team":
-			col = Car.TEAM_COLORS[k[1]].lightened(0.45 if on else 0.15)
-		b.add_theme_color_override("font_color", col)
-
-
 func _on_bots() -> void:
 	Net.save_settings()
 	Net.start_bots(_bot_cfg)
-	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	get_tree().change_scene_to_file(Net.match_scene())
 
 
-func _on_host() -> void:
+func _on_host(rule := Net.Rules.TEAMS, arena := "", laps := Net.DEFAULT_KART_LAPS) -> void:
 	Net.save_settings()
-	if Net.host() == OK:
+	if Net.host(rule, arena, laps) == OK:
 		get_tree().change_scene_to_file("res://scenes/lobby.tscn")
+	elif is_instance_valid(_match_setup):
+		_close_match()
 
 
 func _join(ip: String) -> void:

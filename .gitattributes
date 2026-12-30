@@ -3,6 +3,6 @@
 *.png binary
 *.wav binary
 *.mp3 binary
-*.deb binary
-*.msi binary
+instaladores/*.deb filter=lfs diff=lfs merge=lfs -text
+instaladores/*.msi filter=lfs diff=lfs merge=lfs -text
 *.enc binary

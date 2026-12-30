@@ -15,21 +15,51 @@ const SEAT_SPACING := 0.95
 
 const CROWD_SHADER := """
 shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled;
 uniform float excite = 0.0;
-varying vec3 shirt;
+varying vec3 cloth;
 void vertex() {
-	float ph = INSTANCE_CUSTOM.x * 6.2831;
-	float idle = sin(TIME * (1.5 + INSTANCE_CUSTOM.y) + ph) * 0.04;
-	float jump = abs(sin(TIME * (5.0 + INSTANCE_CUSTOM.y * 2.0) + ph)) * 0.45 * excite * INSTANCE_CUSTOM.z;
-	VERTEX.y += idle + jump;
-	// braços levantados: o topo do corpo estica quando a torcida vibra
-	if (VERTEX.y > 1.3) { VERTEX.y += excite * 0.25 * INSTANCE_CUSTOM.z; }
-	shirt = COLOR.rgb;
+	// UV.x marca a peça e UV.y identifica o lado de cada braço.
+	float phase = INSTANCE_CUSTOM.x * 6.283185;
+	float tempo = TIME * (1.75 + INSTANCE_CUSTOM.y);
+	float wave = sin(tempo + phase);
+	float energy = excite * INSTANCE_CUSTOM.z;
+	float jump = max(0.0, sin(2.8 * tempo + phase)) * energy;
+	float pose = INSTANCE_CUSTOM.w;
+	vec3 face = mix(vec3(.20,.067,.032), vec3(1.,.64,.39), pose);
+	vec3 hair = mix(vec3(.025,.018,.019), vec3(.37,.166,.047), pow(INSTANCE_CUSTOM.y, 5.));
+	vec3 jersey = COLOR.rgb;
+	vec3 tint = jersey;
+	if (UV.x < .5) {
+		tint = vec3(.032,.045,.087);
+	} else if (UV.x > 1.5 && UV.x < 2.5) {
+		tint = face;
+	} else if (UV.x > 2.5 && UV.x < 3.5) {
+		tint = hair;
+	} else if (UV.x > 3.5) {
+		tint = mix(jersey, vec3(1.), .84);
+	}
+	if (abs(UV.y) > .5) {
+		float s = UV.y;
+		vec2 shoulder = vec2(.195 * s, 1.265);
+		float cheer = smoothstep(.52, .93, sin(tempo*.72 + phase + s*.58));
+		float lift = max(energy, cheer * step(.51, INSTANCE_CUSTOM.z));
+		float angle = s * (.26 + 2.47*lift + .14*wave);
+		vec2 rot = vec2(cos(angle),sin(angle));
+		VERTEX.xy = shoulder + mat2(rot, vec2(-rot.y,rot.x)) * (VERTEX.xy-shoulder);
+	}
+	VERTEX.x += wave * (.037 + .05*energy) * VERTEX.y;
+	VERTEX.y *= 1.0 + .018 * wave;
+	VERTEX.y += jump * .38;
+	// As pessoas continuam voltadas para o gramado. Evita silhuetas
+	// finas demais quando o carro passa junto à arquibancada.
+	vec3 to_camera = normalize(CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz);
+	float yaw = clamp(dot(to_camera,normalize(MODEL_MATRIX[0].xyz)), -.84, .84);
+	VERTEX.z += VERTEX.x * yaw * .78;
+	cloth = tint * (.74 + .24 * clamp(VERTEX.y,0.,1.) + .1*wave);
 }
 void fragment() {
-	ALBEDO = shirt;
-	ROUGHNESS = 0.9;
-	EMISSION = shirt * 0.18;
+	ALBEDO = cloth;
 }
 """
 
@@ -56,8 +86,6 @@ var _score0 := -1
 var _score1 := -1
 var _clock := ""
 var _message := ""
-var _beams: Array[MeshInstance3D] = []
-var _time := 0.0
 
 const LED_SHADER := """
 shader_type spatial;
@@ -85,19 +113,6 @@ void fragment() {
 }
 """
 
-const BEAM_SHADER := """
-shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
-uniform vec4 tint : source_color = vec4(1.0, 0.95, 0.85, 1.0);
-uniform float strength = 0.05;
-varying float h;
-void vertex() { h = UV.y; }
-void fragment() {
-	float facing = abs(dot(normalize(NORMAL), normalize(VIEW)));
-	float a = strength * pow(facing, 2.0) * (0.1 + 0.9 * h);
-	ALBEDO = tint.rgb * a;
-}
-"""
 
 func _ready() -> void:
 	_build()
@@ -113,7 +128,6 @@ func _build() -> void:
 	_build_led_ring()
 	_build_screens()
 	_build_flags()
-	_build_beams()
 
 
 func _apply_quality() -> void:
@@ -121,19 +135,6 @@ func _apply_quality() -> void:
 	for i in _sections.size():
 		_sections[i].mesh = _crowd_simple if Quality.level == Quality.LOW else _crowd_full
 		_sections[i].visible_instance_count = _ranks[i].bsearch(limit)
-	var beams_visible: bool = Quality.value("beams")
-	set_process(beams_visible and not _beams.is_empty())
-	for b in _beams:
-		b.visible = beams_visible
-
-
-func _process(delta: float) -> void:
-	_time += delta
-	# feixes de luz balançando devagar
-	for i in _beams.size():
-		var b := _beams[i]
-		b.rotation.x = deg_to_rad(-90.0 + sin(_time * 0.4 + i * 1.7) * 6.0)
-		b.rotation.z = deg_to_rad(sin(_time * 0.33 + i) * 8.0)
 
 
 ## Atualiza os telões (placar, relógio e uma mensagem grande, ex.: "GOL!").
@@ -250,16 +251,15 @@ func _build_screens() -> void:
 		screen.position = Vector3(0, y, z)
 		screen.rotation.y = 0.0 if side < 0.0 else PI   # virado para o centro do campo
 		add_child(screen)
-		# suportes até a cobertura
+		# suportes laterais do telão
 		for sx in [-1.0, 1.0]:
 			var rod := MeshInstance3D.new()
 			var rb := BoxMesh.new()
-			rb.size = Vector3(0.3, 6.0, 0.3)
+			rb.size = Vector3(.45, 10.8, .45)
 			rod.mesh = rb
 			rod.material_override = fm
 			rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			rod.position = Vector3(sx * w * 0.4, y + h * 0.5 + 3.0, z + side * 0.35)
-			rod.scale.y = 2.0
+			rod.position = Vector3(sx * w * 0.4, 5.4, z + side * 0.35)
 			add_child(rod)
 	set_board(0, 0, "5:00")
 
@@ -347,20 +347,20 @@ func _build_flags() -> void:
 	for j in range(1, pts.size(), 3):
 		var p: Vector2 = pts[j]
 		var n: Vector2 = nrm[j]
-		var pos := Vector3(p.x, roof_y - 2.6, p.y)
+		var pos := Vector3(p.x, roof_y - 2.66, p.y)
 		if _behind_goal(Vector3(p.x, 1.0, p.y)) or absf(p.x) < 13.0 and absf(p.y) > RL.ARENA_HALF_Z:
 			continue   # não tapa os telões
 		var team := 0 if p.y > 0.0 else 1
 		var facing := Basis.looking_at(Vector3(n.x, 0, n.y), Vector3.UP)
-		var xf := Transform3D(facing * Basis(Vector3.UP, PI * 0.5), pos)
+		var xf := Transform3D(facing, pos)
 		flags[team].append(xf)
-		stripes.append(xf.translated_local(Vector3(0, 0.6, 0.01)))
+		stripes.append(xf.translated_local(Vector3(0, 0.6, -0.025)))
 	var q := QuadMesh.new()
-	q.size = Vector2(1.6, 4.2)
+	q.size = Vector2(2.85, 4.2)
 	for team in 2:
 		_add_instances(q, mats[team], flags[team])
 	var sq := QuadMesh.new()
-	sq.size = Vector2(1.62, 0.45)
+	sq.size = Vector2(2.86, .45)
 	_add_instances(sq, white, stripes)
 
 
@@ -378,46 +378,6 @@ func _add_instances(mesh: Mesh, material: Material, xforms: Array) -> void:
 	group.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(group)
 
-
-## Feixes de luz dos refletores (cones transparentes que balançam devagar).
-func _build_beams() -> void:
-	var top := _row(ROWS)
-	var roof_y := top.y + 5.0
-	var sh := Shader.new()
-	sh.code = BEAM_SHADER
-	var spots := [Vector2(-0.7, -0.75), Vector2(0.7, -0.75), Vector2(-0.7, 0.75), Vector2(0.7, 0.75),
-		Vector2(-1.0, 0.0), Vector2(1.0, 0.0), Vector2(0.0, -1.0), Vector2(0.0, 1.0)]
-	for k in spots.size():
-		var s: Vector2 = spots[k]
-		var pos := Vector3(s.x * (RL.ARENA_HALF_X + 8.0), roof_y - 1.0, s.y * (RL.ARENA_HALF_Z + 8.0))
-		var pivot := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 6.0
-		cone.bottom_radius = 0.5
-		cone.height = 40.0
-		cone.cap_top = false
-		cone.cap_bottom = false
-		cone.radial_segments = 20
-		var m := ShaderMaterial.new()
-		m.shader = sh
-		var tint := Color(1.0, 0.95, 0.85)
-		if k >= 6:
-			tint = Car.TEAM_COLORS[0 if s.y > 0.0 else 1].lightened(0.4)
-		m.set_shader_parameter("tint", tint)
-		m.set_shader_parameter("strength", 0.07)   # mais forte que isso, manchava o vidro e o teto
-		# o cone sai do refletor (topo) e desce em direção ao campo
-		var holder := MeshInstance3D.new()
-		add_child(holder)
-		holder.look_at_from_position(pos, Vector3(0, 0, 0), Vector3.UP)
-		pivot.mesh = cone
-		pivot.material_override = m
-		pivot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		pivot.position = Vector3(0, 20.0, 0)
-		var swing := MeshInstance3D.new()   # nó que balança
-		holder.add_child(swing)
-		swing.rotation.x = deg_to_rad(-90.0)
-		swing.add_child(pivot)
-		_beams.append(swing)
 
 ## Pontos ao longo de um retângulo de cantos arredondados afastado "o" metros da parede.
 ## Mesmo número de pontos para qualquer afastamento, então dá para ligar uma fileira à outra.
@@ -509,27 +469,42 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col:
 		st.add_vertex(v)
 
 
-## Um torcedor: corpo, cabeça. Bem simples, porque são milhares.
-func _person_mesh() -> ArrayMesh:
+## Faixas de largura variável formam a silhueta com um único material.
+## O shader usa UV para distinguir camiseta, pele, cabelo, calça e mangas.
+func _fan_band(st: SurfaceTool, piece: float, a: Vector3, b: Vector3, arm := 0.0) -> void:
+	st.set_uv(Vector2(piece, arm))
+	var l := Vector3(a.x - a.z, a.y, 0)
+	var r := Vector3(a.x + a.z, a.y, 0)
+	var tl := Vector3(b.x - b.z, b.y, 0)
+	var tr := Vector3(b.x + b.z, b.y, 0)
+	for v in [l, r, tr, l, tr, tl]:
+		st.add_vertex(v)
+
+
+func _person_mesh(simple := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_box(st, Vector3(0, 0.55, 0), Vector3(0.46, 1.0, 0.3), Color.WHITE)        # corpo (cor da camisa)
-	_box(st, Vector3(0, 1.22, 0), Vector3(0.24, 0.26, 0.24), Color(1.6, 1.3, 1.1))  # cabeça (tom de pele aproximado)
-	st.generate_normals()
+	st.set_normal(Vector3.FORWARD)
+	for sign_side: float in [-1., 1.]:
+		var x := .195 * sign_side
+		if simple:
+			_fan_band(st, 2, Vector3(x, .71, .05), Vector3(x, 1.30, .073), sign_side)
+		else:
+			_fan_band(st, 0, Vector3(.14 * sign_side, .02, .062), Vector3(.088 * sign_side, .8, .096))
+			_fan_band(st, 1, Vector3(x, 1.055, .076), Vector3(x, 1.32, .091), sign_side)
+			_fan_band(st, 2, Vector3(x, .66, .053), Vector3(x, 1.055, .064), sign_side)
+	if simple:
+		_fan_band(st, 0, Vector3(0, .02, .14), Vector3(0, .76, .19))
+		_fan_band(st, 1, Vector3(0, .72, .187), Vector3(0, 1.36, .25))
+	else:
+		_fan_band(st, 1, Vector3(0, .714, .185), Vector3(0, 1.15, .223))
+		_fan_band(st, 4, Vector3(0, 1.15, .223), Vector3(0, 1.205, .225))
+		_fan_band(st, 1, Vector3(0, 1.205, .225), Vector3(0, 1.31, .222))
+		_fan_band(st, 1, Vector3(0, 1.31, .222), Vector3(0, 1.39, .08))
+	_fan_band(st, 2, Vector3(0, 1.355, .073), Vector3(0, 1.585, .128))
+	_fan_band(st, 3, Vector3(0, 1.585, .128), Vector3(0, 1.69, .097))
 	st.index()
 	return st.commit()
-
-
-func _box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color) -> void:
-	var h := s * 0.5
-	var v := [
-		c + Vector3(-h.x, -h.y, -h.z), c + Vector3(h.x, -h.y, -h.z), c + Vector3(h.x, h.y, -h.z), c + Vector3(-h.x, h.y, -h.z),
-		c + Vector3(-h.x, -h.y, h.z), c + Vector3(h.x, -h.y, h.z), c + Vector3(h.x, h.y, h.z), c + Vector3(-h.x, h.y, h.z)]
-	var faces := [[0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3], [1, 2, 6, 5], [3, 7, 6, 2], [0, 1, 5, 4]]
-	st.set_color(col)
-	for f in faces:
-		for k in [0, 1, 2, 0, 2, 3]:
-			st.add_vertex(v[f[k]])
 
 
 func _build_crowd() -> void:
@@ -558,21 +533,7 @@ func _build_crowd() -> void:
 				var face := Vector3(-nn.x, 0, -nn.y)
 				var basis := Basis.looking_at(face, Vector3.UP).scaled(Vector3.ONE * rng.randf_range(0.9, 1.08))
 				xforms.append(Transform3D(basis, pos))
-	_spawn_crowd(xforms, _person_mesh(), rng, _far_person_mesh())
-
-
-## Nas arquibancadas distantes ou na qualidade Baixa, dois retângulos formam a silhueta.
-func _far_person_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for part in [[Rect2(-0.25, 0.0, 0.5, 1.05), Color.WHITE], [Rect2(-0.13, 1.09, 0.26, 0.28), Color(1.6, 1.3, 1.1)]]:
-		var r: Rect2 = part[0]
-		st.set_color(part[1])
-		st.set_normal(Vector3.FORWARD)
-		for c in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
-			st.add_vertex(Vector3(r.position.x + r.size.x * c.x, r.position.y + r.size.y * c.y, 0))
-	st.index()
-	return st.commit()
+	_spawn_crowd(xforms, _person_mesh(), rng, _person_mesh(true))
 
 
 ## Desenha a torcida nos lugares dados, com a camisa puxando para a cor do time daquele lado.
@@ -581,19 +542,22 @@ func _spawn_crowd(xforms: Array[Transform3D], person: Mesh, rng: RandomNumberGen
 	_crowd_simple = simple if simple != null else person
 	var colors: Array[Color] = []
 	var custom: Array[Color] = []
-	var neutral := [Color(0.9, 0.9, 0.9), Color(0.15, 0.15, 0.18), Color(0.8, 0.15, 0.15), Color(0.2, 0.6, 0.3), Color(0.95, 0.8, 0.2), Color(0.5, 0.3, 0.6)]
 	for xf in xforms:
-		var team_side := 0 if xf.origin.z > 0.0 else 1
-		var c: Color
+		var p := xf.origin
+		var blue := p.z > 0.
+		var home := Color(.025, .19, .99) if blue else Color(1., .196, .018)
+		var away := Color(.015, .049, .268) if blue else Color(.49, .045, .01)
+		var panel := floori(atan2(p.z, p.x) * 56. / TAU)
 		var roll := rng.randf()
-		if roll < 0.55:
-			c = Car.TEAM_COLORS[team_side].lightened(rng.randf_range(0.0, 0.3))
-		elif roll < 0.7:
-			c = Car.TEAM_COLORS[1 - team_side].lightened(rng.randf_range(0.0, 0.3))
+		var c := home
+		if roll < .13 or (posmod(panel, 9) == 4 and roll < .62):
+			c = Color(.93, .95, 1.)
+		elif roll > .78 or posmod(panel, 5) == 0:
+			c = away
 		else:
-			c = neutral[rng.randi() % neutral.size()]
+			c = home.lightened(rng.randf_range(.0, .13))
 		colors.append(c)
-		custom.append(Color(rng.randf(), rng.randf(), rng.randf_range(0.5, 1.0), 0))
+		custom.append(Color(rng.randf(), rng.randf(), rng.randf_range(.43, 1.), rng.randf()))
 	_crowd_size = xforms.size()
 	# Ordem embaralhada: nas qualidades menores só os primeiros são desenhados, e assim os
 	# lugares vazios ficam espalhados em vez de sumir com as fileiras de cima.
@@ -658,16 +622,45 @@ func _build_shell() -> void:
 		_box_node(Vector3(gw, gh, 0.6), Vector3(0, gh * 0.5, side * (RL.ARENA_HALF_Z + RL.GOAL_DEPTH + 0.6)), dark)
 		for sx in [1.0, -1.0]:
 			_box_node(Vector3(0.6, gh, gd), Vector3(sx * (RL.GOAL_HALF_WIDTH + 0.6), gh * 0.5, zc), dark).layers = layer
-	# Cobertura
+	# Marquise só sobre o último setor. O centro fica livre para o céu.
 	var roof_y := top.y + 5.0
-	_box_node(Vector3(ext.x * 2.0, 0.4, ext.y * 2.0), Vector3(0, roof_y, 0), dark)
+	var outer: Array = perimeter(top.x + 2.)[0]
+	var inner: Array = perimeter(top.x - 7.5)[0]
+	var edge := SurfaceTool.new()
+	edge.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var posts: Array[Transform3D] = []
+	for j in outer.size():
+		var k := (j + 1) % outer.size()
+		var a := Vector3(inner[j].x, roof_y, inner[j].y)
+		var b := Vector3(inner[k].x, roof_y, inner[k].y)
+		var c := Vector3(outer[k].x, roof_y - 1.4, outer[k].y)
+		var d := Vector3(outer[j].x, roof_y - 1.4, outer[j].y)
+		var siding := Color(.25, .32, .44) if j % 2 else Color(.19, .25, .35)
+		var team: Color = Car.TEAM_COLORS[0 if a.z > 0 else 1]
+		var inward := (a - d).normalized()
+		_quad(edge, a, b, c, d, siding, Vector3.DOWN)
+		_quad(edge, a, b, b + Vector3.UP * .66, a + Vector3.UP * .66, team, inward)
+		_quad(edge, a, b, b + Vector3.DOWN * .15, a + Vector3.DOWN * .15, Color.WHITE, inward)
+		if j % 3 == 0:
+			var pos := Vector3(d.x, d.y * .5, d.z)
+			posts.append(Transform3D(Basis.from_scale(Vector3(.46, d.y, .46)), pos))
+	_add_instances(BoxMesh.new(), dark, posts)
+	var cover := MeshInstance3D.new()
+	cover.mesh = edge.commit()
+	var finish := StandardMaterial3D.new()
+	finish.vertex_color_use_as_albedo = true
+	finish.cull_mode = BaseMaterial3D.CULL_DISABLED
+	finish.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cover.material_override = finish
+	cover.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(cover)
 	# Faixa de refletores embaixo da cobertura, contornando o estádio
 	var lamp := StandardMaterial3D.new()
 	lamp.albedo_color = Color(1, 1, 1)
 	lamp.emission_enabled = true
 	lamp.emission = Color(1.0, 0.96, 0.88)
 	lamp.emission_energy_multiplier = 2.5
-	var per := perimeter(top.x - 1.0)
+	var per := perimeter(top.x - 6.92)
 	var pts: Array = per[0]
 	var lamps: Array[Transform3D] = []
 	for j in range(0, pts.size(), 2):
@@ -678,16 +671,6 @@ func _build_shell() -> void:
 		var facing := Basis.looking_at(Vector3(q.x, pos.y + 0.001, q.y) - pos, Vector3.UP)
 		lamps.append(Transform3D(facing * Basis.from_scale(size), pos))
 	_add_instances(BoxMesh.new(), lamp, lamps)
-	# Luz que ilumina a torcida
-	for side in [1.0, -1.0]:
-		for axis in [0, 1]:
-			var l := OmniLight3D.new()
-			l.light_energy = 1.4
-			l.omni_range = 45.0
-			l.light_color = Color(1.0, 0.95, 0.85)
-			l.position = Vector3(side * (RL.ARENA_HALF_X + 10.0), roof_y - 2.0, 0) if axis == 0 else Vector3(0, roof_y - 2.0, side * (RL.ARENA_HALF_Z + 10.0))
-			l.shadow_enabled = false
-			add_child(l)
 
 
 func _box_node(size: Vector3, p: Vector3, m: Material) -> MeshInstance3D:

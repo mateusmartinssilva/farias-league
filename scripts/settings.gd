@@ -4,6 +4,7 @@ extends Node
 
 signal changed
 signal quality_changed
+signal menu_track_changed
 
 # Câmera (padrões do Rocket League)
 var cam_fov := 110.0
@@ -27,6 +28,13 @@ var volume_master := 0.8
 var volume_effects := 1.0
 var volume_engine := 0.7
 var volume_music := 0.55
+const DEFAULT_TRACK := "menu_01.mp3"
+var menu_track := DEFAULT_TRACK
+
+# O som pertence ao autoload para sobreviver à troca de cena entre menu e lobby.
+var _menu_player := AudioStreamPlayer.new()
+var _playing_track := ""
+var _music_fade: Tween
 
 # Vídeo
 var fullscreen := false
@@ -47,7 +55,7 @@ const DEFAULTS := {
 	"cam_fov": 110.0, "cam_distance": 270.0, "cam_height": 100.0, "cam_angle": -3.0,
 	"cam_stiffness": 0.45, "cam_swivel": 2.5, "cam_transition": 1.2, "ball_cam_default": true, "cam_shake": true,
 	"mouse_sensitivity": 1.0, "stick_sensitivity": 1.0, "stick_deadzone": 0.12, "invert_look_y": false,
-	"volume_master": 0.8, "volume_effects": 1.0, "volume_engine": 0.7, "volume_music": 0.55,
+	"volume_master": 0.8, "volume_effects": 1.0, "volume_engine": 0.7, "volume_music": 0.55, "menu_track": DEFAULT_TRACK,
 	"fullscreen": false, "vsync": true, "quality": -1, "adaptive_graphics": true,
 }
 
@@ -61,6 +69,9 @@ const MIN_WINDOW := Vector2i(960, 540)
 
 func _ready() -> void:
 	_ensure_buses()
+	_menu_player.name = "MusicaMenu"
+	_menu_player.bus = "Music"
+	add_child(_menu_player)
 	_setup_window()
 	load_settings()
 	if quality < Quality.LOW or quality > Quality.HIGH:
@@ -84,6 +95,78 @@ func save_settings() -> void:
 	for k in DEFAULTS:
 		cfg.set_value("settings", k, get(k))
 	cfg.save(PATH)
+
+
+## Faixas empacotadas e músicas locais do jogador. Os nomes são relativos à
+## pasta musicas, nunca vêm de outros participantes da sala.
+func music_folder() -> String:
+	var base := ProjectSettings.globalize_path("res://") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
+	return base.path_join("musicas")
+
+
+func menu_tracks() -> Dictionary:
+	var tracks := {DEFAULT_TRACK: "Main Menu Sound 1"}
+	var folder := music_folder()
+	if DirAccess.dir_exists_absolute(folder):
+		for file in DirAccess.get_files_at(folder):
+			if file.get_extension().to_lower() in ["mp3", "ogg"] and file != DEFAULT_TRACK:
+				tracks[file] = file.get_basename().replace("_", " ")
+	tracks[""] = "Desligada"
+	return tracks
+
+
+func selected_track() -> String:
+	return menu_track if menu_tracks().has(menu_track) else DEFAULT_TRACK
+
+
+func menu_stream(file: String) -> AudioStream:
+	if file.is_empty():
+		return null
+	var stream: AudioStream
+	if file == DEFAULT_TRACK:
+		stream = load("res://assets/music/menu_01.mp3")
+	elif file == file.get_file() and menu_tracks().has(file):
+		var path := music_folder().path_join(file)
+		if file.get_extension().to_lower() == "mp3":
+			stream = AudioStreamMP3.load_from_file(path)
+		else:
+			stream = AudioStreamOggVorbis.load_from_file(path)
+	if stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
+	elif stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	return stream
+
+
+## Reutiliza a reprodução em andamento. Retorna false se a faixa escolhida falhou.
+func play_menu_music() -> bool:
+	var track := selected_track()
+	if _menu_player.playing and _playing_track == track:
+		return true
+	stop_menu_music()
+	if track.is_empty():
+		return true
+	var stream := menu_stream(track)
+	var found := stream != null
+	if not found:
+		stream = menu_stream(DEFAULT_TRACK)
+	if stream != null:
+		_playing_track = track
+		_menu_player.stream = stream
+		_menu_player.volume_db = -34.0
+		_menu_player.play()
+		_music_fade = create_tween()
+		_music_fade.tween_property(_menu_player, "volume_db", -10.0, .65)
+	return found
+
+
+func stop_menu_music() -> void:
+	if _music_fade != null:
+		_music_fade.kill()
+		_music_fade = null
+	_menu_player.stop()
+	_menu_player.stream = null
+	_playing_track = ""
 
 
 func reset_camera() -> void:

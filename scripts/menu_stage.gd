@@ -4,7 +4,6 @@ extends SubViewportContainer
 ## girando devagar. Na garagem a câmera chega perto do carro do jogador.
 
 const ARENA_SCENE := preload("res://assets/models/arena.glb")
-const BALL_SCENE := preload("res://assets/models/ball.glb")
 const ARENA_SHADER := preload("res://assets/shaders/arena.gdshader")
 
 var _viewport: SubViewport
@@ -22,8 +21,11 @@ var _env: Environment
 var _standard_env: Environment
 var _world: WorldEnvironment
 var _sun: DirectionalLight3D
+var _display_light: OmniLight3D
 var _field: Node3D
 var _port: MeshInstance3D
+const Turf := preload("res://scripts/turf.gd")
+var _turf: Turf
 var _arena_mat: ShaderMaterial
 var _glass_mat: ShaderMaterial
 var _stadium: Stadium
@@ -51,6 +53,8 @@ func _apply_quality() -> void:
 	Quality.apply_environment(_env)
 	Quality.apply_sun(_sun, 60.0)
 	Quality.apply_arena(_arena_mat, _glass_mat)
+	if _turf:
+		_turf.apply_quality()
 
 
 func _build_world() -> void:
@@ -77,6 +81,12 @@ func _build_world() -> void:
 	sun.light_energy = 1.1
 	_viewport.add_child(sun)
 	_sun = sun
+	_display_light = OmniLight3D.new()
+	_display_light.position = Vector3(.25, 2.3, 2.15)
+	_display_light.light_energy = 4.5
+	_display_light.omni_range = 5.5
+	_display_light.visible = false
+	_viewport.add_child(_display_light)
 	# Luzes coloridas dos dois lados (azul e laranja)
 	for side in [1.0, -1.0]:
 		var l := OmniLight3D.new()
@@ -105,20 +115,10 @@ func _build_world() -> void:
 		(mi as MeshInstance3D).material_override = mat
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	# Bola parada ao lado
-	var ball := BALL_SCENE.instantiate() as Node3D
-	_ball = ball
-	var aabb := AABB()
-	var first := true
-	for mi in ball.find_children("*", "MeshInstance3D", true, false):
-		var a := (mi as MeshInstance3D).mesh.get_aabb()
-		aabb = a if first else aabb.merge(a)
-		first = false
-	if not first:
-		var r := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z)) * 0.5
-		ball.scale = Vector3.ONE * (RL.BALL_RADIUS / r)
-		ball.position = Vector3(-3.2, RL.BALL_RADIUS, -2.2) - aabb.get_center() * ball.scale.x
-	_viewport.add_child(ball)
+	_ball = Node3D.new()
+	_viewport.add_child(_ball)
+	set_ball(Net.local_ball)
+	_place_ball()
 
 	# Base giratória com anel brilhante embaixo do carro
 	var disc := MeshInstance3D.new()
@@ -155,6 +155,23 @@ func _build_world() -> void:
 	_viewport.add_child(_cam)
 
 
+func set_ball(id: String) -> void:
+	for old in _ball.get_children():
+		_ball.remove_child(old)
+		old.queue_free()
+	_ball.add_child(BallLooks.create(id))
+	_ball.rotation = Vector3(.15, 1.5 if id == "trionda" else .65, 0)
+
+
+func _place_ball() -> void:
+	if _focus:
+		_ball.scale = Vector3.ONE * .54
+		_ball.position = Vector3(-1.48, BallLooks.RADIUS * .54, .67)
+	else:
+		_ball.scale = Vector3.ONE
+		_ball.position = Vector3(-3.2, BallLooks.RADIUS, -2.2)
+
+
 func show_ball(enabled: bool) -> void:
 	_ball.visible = enabled
 
@@ -177,11 +194,21 @@ func set_map(id: String) -> void:
 		_port.visible = id == Maps.PORT
 	Maps.apply_arena(id, _arena_mat)
 	_glass_mat.set_shader_parameter("half_z", PortLayout.HZ if id == Maps.PORT else RL.ARENA_HALF_Z)
-	_glass_mat.set_shader_parameter("glass_bottom", 1.45 if Maps.is_industrial(id) else 4.6)
-	_env = _standard_env
+	_glass_mat.set_shader_parameter("glass_bottom", 1.05 if id == Maps.MARSH else (1.45 if Maps.is_industrial(id) else 4.6))
+	_env = _standard_env.duplicate() as Environment
+	Maps.apply_sky(id, _env)
+	if _turf:
+		_turf.queue_free()
+		_turf = null
 	if Maps.is_industrial(id):
-		_env = _standard_env.duplicate() as Environment
-		Maps.apply_sky(id, _env)
+		_sun.rotation_degrees = Vector3(-50, 25, 0)
+		_sun.light_color = Color.WHITE
+		_sun.light_energy = 1.1
+	else:
+		Maps.light_pitch(id, _sun)
+		_turf = Turf.new()
+		_turf.setup(_arena_mat, id == Maps.CHAMPIONS, false, id == Maps.MARSH)
+		_viewport.add_child(_turf)
 	_world.environment = _env
 	Quality.apply_environment(_env)
 
@@ -204,20 +231,27 @@ func set_cars(entries: Array) -> void:
 		if i == 0 and _ring_mat:
 			_ring_mat.albedo_color = (Car.TEAM_COLORS[e.get("team", 0)] as Color) * 1.2
 		holder.rotation.y = deg_to_rad(-25.0 if n == 1 else -10.0 + i * 5.0)
+		if n == 1 and _focus:
+			holder.rotation.y = PI + .06
 		_cars_root.add_child(holder)
 		_cars.append(holder)
 
 
 ## true = câmera perto do primeiro carro (garagem).
 func set_focus(on: bool) -> void:
+	if on and not _focus and _cars.size() == 1:
+		_cars[0].rotation.y = PI + .06
 	_focus = on
+	_display_light.visible = on
+	_place_ball()
 
 
 func _process(delta: float) -> void:
 	var target: Vector3
 	var pos: Vector3
 	if _focus and _cars.size() > 0:
-		_cars[0].rotate_y(delta * 0.5)
+		_cars[0].rotate_y(delta * 0.38)
+		_ball.rotate_y(delta * .52)
 		target = _cars[0].position + Vector3(0, 0.25, 0)
 		pos = target + Vector3(2.1, 0.9, 2.5)
 	else:
@@ -234,7 +268,7 @@ func _process(delta: float) -> void:
 	var right := (target - pos).cross(Vector3.UP).normalized()
 	if _focus:
 		# O painel da garagem fica à direita: desloca o carro para a esquerda da tela
-		target += right * 0.55
+		target += right * .41
 	else:
 		# O menu fica à esquerda: carro um pouco à direita do centro
 		target -= right * 0.75

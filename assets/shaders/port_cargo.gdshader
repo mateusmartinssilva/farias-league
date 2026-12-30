@@ -5,12 +5,14 @@ shader_type spatial;
 uniform sampler2D wear : filter_linear_mipmap, repeat_enable;
 uniform sampler2D stamps : filter_linear_mipmap, repeat_disable;
 uniform vec3 focus = vec3(0., -1000., 0.);
+#include "res://assets/shaders/local_focus.gdshaderinc"
 varying vec3 local;
 varying vec3 world;
 varying flat vec3 face;
 varying flat vec4 paint;
 
 void vertex() {
+	view_focus = camera_focus(CAMERA_VISIBLE_LAYERS, focus);
 	local = VERTEX * vec3(12., 3.1, 3.4);
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
 	face = NORMAL;
@@ -22,7 +24,7 @@ float line(float x, float r, float aa) {
 }
 
 void fragment() {
-	vec3 ray = focus - CAMERA_POSITION_WORLD;
+	vec3 ray = view_focus - CAMERA_POSITION_WORLD;
 	float length2 = dot(ray, ray);
 	// Recorte opaco pontilhado só entre a câmera e a carroceria.
 	// Não revela adversários atrás do obstáculo à frente do jogador.

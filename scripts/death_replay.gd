@@ -110,6 +110,11 @@ var _reset_ball := false
 
 
 func _ready() -> void:
+	# Em tela dividida, cada câmera acompanha a eliminação ao vivo. O replay
+	# individual trocaria a física dos carros também nas outras telas.
+	if game.sim.local_multiplayer:
+		set_process(false)
+		return
 	_me = game.local_index
 	for i in game.car_nodes.size():
 		_bodies.append(CarPhysics.new())

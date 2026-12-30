@@ -40,6 +40,12 @@ func add_car(skin: String) -> void:
 	var s := Slot.new()
 	var mount := Vector3(.23, .185, -.49)
 	match skin.get_file().get_basename().to_lower():
+		"john_wick": mount = Vector3(.158, .203, -.392)
+		"shrek_vespa": mount = Vector3(.165, .004, -.543)
+		"goku_nuvem": mount = Vector3(.167, .108, -.537)
+		"knuckles_kart": mount = Vector3(.175, .069, -.469)
+		"cj_tronco": mount = Vector3(.1591, .1011, -.5523)
+		"leon_banana": mount = Vector3(.109, .265, -.49)
 		"mario_kart": mount = Vector3(.20, .067, -.47)
 		"crash_kart": mount = Vector3(.20, .087, -.53)
 		"flintstones": mount = Vector3(.26, .55, -.35)

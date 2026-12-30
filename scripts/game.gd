@@ -1,19 +1,23 @@
 extends Node3D
 ## Cena do jogo: desenha a MatchSim (arena, carros, bola, pads), câmera, HUD e efeitos.
 ##
-## Offline (treino): roda a simulação aqui.
+## Offline (treino, bots e tela dividida): uma simulação por partida.
 ## Host: roda a simulação oficial com os inputs de todos e manda o estado aos clientes.
 ## Cliente: manda os inputs, prevê o próprio carro e a bola, e interpola os outros carros.
 
 const ARENA_SCENE := preload("res://assets/models/arena.glb")
-const BALL_SCENE := preload("res://assets/models/ball.glb")
 const ARENA_SHADER := preload("res://assets/shaders/arena.gdshader")
 const GLASS_SHADER := preload("res://assets/shaders/arena_glass.gdshader")
-const BALL_VISUAL_RADIUS := 92.75 * RL.UU   # raio do modelo da bola no RL (colisão: 91.25 uu)
 const INTERP_TICKS := 7.0          # atraso de interpolação dos outros carros (~58 ms)
 const SNAPSHOT_EVERY := 2          # host manda estado a cada 2 ticks (60 Hz)
 const MAX_INPUT_QUEUE := 6
 
+const SplitScreen := preload("res://scripts/split_screen.gd")
+var split: SplitScreen
+var _resume: Button
+var _lost_label: Label
+var _settings_panel: SettingsPanel
+var _settings_button: Button
 var sim := MatchSim.new()
 var combat_view: CombatView
 var bots: BotBrain = null        # partida offline com bots
@@ -101,6 +105,8 @@ var _music: AudioStreamPlayer
 var stadium: Stadium
 var _env: Environment
 var _sun: DirectionalLight3D
+const Turf := preload("res://scripts/turf.gd")
+var _turf: Turf
 var _arena_mat: ShaderMaterial
 var _glass_mat: ShaderMaterial
 var _lit_ball_pos := Vector3.INF
@@ -110,13 +116,18 @@ var _goal_excite := 0.0
 
 
 func _ready() -> void:
+	Settings.stop_menu_music()
 	Sfx.prepare_match()
 	Effects.prepare()
 	sim.twisted_metal = Net.has_weapons(Net.rules)
 	sim.battle_only = Net.rules == Net.Rules.TWISTED_METAL
 	Net.map = Maps.valid(Net.map, sim.battle_only)
+	if Net.map == Maps.MARSH and Net.rules != Net.Rules.TEAMS:
+		Net.map = Maps.FARIAS
 	if Net.map == Maps.PORT:
 		sim.use_port()
+	sim.marsh = Net.map == Maps.MARSH
+	_psim.marsh = sim.marsh
 	_build_environment()
 	_build_arena()
 	_apply_quality()
@@ -126,18 +137,27 @@ func _ready() -> void:
 		_build_ball()
 	_build_arena_details()
 	_build_pads()
+	if sim.marsh:
+		add_child(preload("res://scripts/marsh_spray.gd").new())
 	if Net.mode == Net.Mode.OFFLINE:
 		_setup_offline()
 	else:
 		_setup_online()
-	camera = GameCamera.new()
-	camera.target = car_nodes[local_index]
-	camera.ball = ball_node
-	add_child(camera)
-	if sim.battle_only:
-		camera.ball_cam = false
-		camera.set_process_unhandled_input(false)
-	camera.make_current()
+	if sim.local_multiplayer:
+		split = SplitScreen.new()
+		add_child(split)
+		split.setup(sim, car_nodes, ball_node, Net.local_players)
+		camera = split.cameras[0]
+		split.devices_changed.connect(_devices_changed)
+	else:
+		camera = GameCamera.new()
+		camera.target = car_nodes[local_index]
+		camera.ball = ball_node
+		add_child(camera)
+		if sim.battle_only:
+			camera.ball_cam = false
+			camera.set_process_unhandled_input(false)
+		camera.make_current()
 	_build_hud()
 	_live_fx = Node3D.new()
 	add_child(_live_fx)
@@ -158,20 +178,22 @@ func _ready() -> void:
 	add_child(sb_layer)
 	scoreboard = Scoreboard.new()
 	scoreboard.sim = sim
-	scoreboard.local_index = local_index
+	scoreboard.local_index = -1 if split else local_index
 	scoreboard.on_menu = _quit_to_menu
 	if Net.mode != Net.Mode.CLIENT:
 		scoreboard.on_again = _play_again
 	sb_layer.add_child(scoreboard)
 	scoreboard.hide_board()
 	sim.goal_pause = maxf(RL.GOAL_PAUSE, GoalReplay.TOTAL)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	GameInput.capture_on_click = true
+	_capture_mouse()
 	sim.restart_match()
 	if Net.mode == Net.Mode.CLIENT:
 		_pred.copy_state_from(sim.cars[local_index])
 	_sync_visuals()
 	Net.host_left.connect(_on_host_left)
+	# Entre confirmar a escalação e carregar a arena um controle pode cair.
+	if split and get_tree().current_scene == self:
+		split.check_devices(Input.get_connected_joypads())
 	var args := OS.get_cmdline_user_args()
 	if args.size() >= 2 and args[0] == "--stadiumshot":
 		_stadium_shots(args[1])
@@ -194,6 +216,11 @@ func _ready() -> void:
 func _setup_offline() -> void:
 	var me: Dictionary = Net.players.get(1, {"name": Net.local_name, "skin": Net.local_skin, "boost": Net.local_boost})
 	local_index = 0
+	if not Net.local_players.is_empty():
+		sim.local_multiplayer = true
+		for p: Dictionary in Net.local_players:
+			_add_car(p.team, p.name, p.skin, p.boost)
+		return
 	if Net.bot_match.is_empty():
 		# Treino: você (azul) e um carro laranja parado para testar bumps e demolições
 		_add_car(0, me["name"], me["skin"], me["boost"])
@@ -254,7 +281,7 @@ func _add_car(team: int, player_name: String, skin: String, boost := Car.Boost.F
 	node.player_name = player_name
 	node.skin_file = skin
 	node.boost_style = boost
-	node.show_name = idx != local_index
+	node.show_name = idx != local_index and not sim.local_multiplayer
 	node.is_local = idx == local_index
 	node.name = "Car%d" % idx
 	add_child(node)
@@ -264,12 +291,16 @@ func _add_car(team: int, player_name: String, skin: String, boost := Car.Boost.F
 
 # ---------------------------------------------------------------- Loop
 func _physics_process(_delta: float) -> void:
+	if split and paused:
+		return
 	match Net.mode:
 		Net.Mode.OFFLINE:
 			if not paused:
 				var controls := []
 				for i in sim.cars.size():
-					if i == local_index:
+					if split:
+						controls.append(GameInput.read_controls(sim.twisted_metal, split.cameras[i].device).quantized())
+					elif i == local_index:
 						controls.append(_read_local())
 					elif bots != null and bots.is_bot(i):
 						controls.append(bots.controls(i))
@@ -639,7 +670,7 @@ func _sync_visuals() -> void:
 			ball_node.global_transform = Transform3D(sim.ball.basis, sim.ball.pos)
 		ball_node.visible = sim.ball_active
 		ball_trail.color = Color(1, 1, 1) if sim.last_touch < 0 else Car.TEAM_COLORS[sim.car_team[sim.last_touch]].lightened(0.35)
-	if not death_replay.playing:
+	if not split and not death_replay.playing:
 		death_replay.record()
 	_sync_pads()
 	if combat_view != null:
@@ -651,7 +682,8 @@ func _sync_visuals() -> void:
 
 func _handle_events() -> void:
 	for e in sim.events:
-		death_replay.on_event(e)
+		if not split:
+			death_replay.on_event(e)
 		match e["type"]:
 			"goal":
 				var team: int = e["team"]
@@ -660,10 +692,14 @@ func _handle_events() -> void:
 				_skip_count = 0
 				replay.on_goal(e)
 				Effects.explosion(self, e["pos"], Car.TEAM_COLORS[team], 1.6)
-				Sfx.play_at(self, "explosion", e["pos"], -2.0)
-				Sfx.play_ui(self, "goal_horn", -12.0)
+				Sfx.play_at(self, "explosion", e["pos"], -9.0)
+				Sfx.play_ui(self, "goal_horn", 3.0)
 				_crowd_cheer()
-				camera.shake(0.6)
+				if split:
+					for cam in split.cameras:
+						cam.shake(.6)
+				else:
+					camera.shake(0.6)
 				var who := ""
 				if e["scorer"] >= 0:
 					who = sim.car_name[e["scorer"]]
@@ -682,7 +718,12 @@ func _handle_events() -> void:
 			"demo":
 				Effects.car_explosion(_live_fx, e["pos"], Car.TEAM_COLORS[sim.car_team[e["victim"]]])
 				Sfx.play_at(self, "explosion", e["pos"], -7.0, 1.25)
-				if (e["pos"] as Vector3).distance_to(camera.global_position) < 15.0:
+				if split:
+					split.on_demo(e["victim"], e["attacker"])
+					for cam in split.cameras:
+						if (e["pos"] as Vector3).distance_to(cam.global_position) < 15.0:
+							cam.shake(.35)
+				elif (e["pos"] as Vector3).distance_to(camera.global_position) < 15.0:
 					camera.shake(0.35)
 				if sim.battle_only:
 					_feed("%s eliminou %s   +1 %s" % [sim.car_name[e["attacker"]], sim.car_name[e["victim"]], _team_name(sim.car_team[e["attacker"]])])
@@ -697,7 +738,10 @@ func _handle_events() -> void:
 				if replay:
 					replay.on_kickoff()
 				_update_stays_view()
-				camera.snap()
+				if split:
+					split.kickoff()
+				else:
+					camera.snap()
 				for n in car_nodes:
 					n.reset_physics_interpolation()
 				if ball_node:
@@ -733,7 +777,7 @@ func _handle_events() -> void:
 				Sfx.play_at(self, "bump", car_nodes[e["victim"]].global_position, 0.0, randf_range(0.9, 1.1))
 			"pad":
 				var big: bool = sim.pad_big[e["pad"]]
-				var vol := -2.0 if e["car"] == _view_index() else -12.0
+				var vol := -2.0 if split or e["car"] == _view_index() else -12.0
 				Sfx.play_at(self, "pad_big" if big else "pad_small", sim.pad_pos[e["pad"]], vol)
 			"save":
 				if e.get("epic", false):
@@ -745,21 +789,74 @@ func _handle_events() -> void:
 			"shot":
 				_feed("%s chutou a gol  +25" % sim.car_name[e["car"]])
 			"respawn":
+				if split:
+					split.restore_player(e["car"])
 				car_nodes[e["car"]].reset_physics_interpolation()
 	sim.events.clear()
 
 
 func _input(event: InputEvent) -> void:
+	if split:
+		_split_input(event)
+		return
 	# Um novo toque em F/L3 pula só nesta tela. Segurar a metralhadora não pula.
 	if death_replay and death_replay.active and not paused and event.is_action_pressed("gun"):
 		death_replay.skip()
 		get_viewport().set_input_as_handled()
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _split_input(event: InputEvent) -> void:
+	var pad := event is InputEventJoypadButton or event is InputEventJoypadMotion
+	var device := event.device if pad else GameInput.KEYBOARD
+	var i := split.device_index(device)
+	var claim := event.is_action_pressed("jump") if pad else event.is_action_pressed("ball_cam")
+	if paused and i < 0 and claim and not is_instance_valid(_settings_panel):
+		if split.claim_device(device):
+			get_viewport().set_input_as_handled()
+			return
+	if pad and i < 0:
+		get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(_settings_panel) or scoreboard.final_mode:
+		return
 	if event.is_action_pressed("pause"):
 		_set_paused(not paused)
-	elif event.is_action_pressed("reset_car") and Net.mode != Net.Mode.CLIENT:
+		get_viewport().set_input_as_handled()
+	elif not paused and i >= 0:
+		if replay and replay.playing:
+			if event.is_action_pressed("jump"):
+				_vote_skip()
+		elif not sim.cars[i].is_demoed:
+			split.cameras[i].handle_local_input(event)
+		if pad:
+			get_viewport().set_input_as_handled()
+
+
+func _devices_changed() -> void:
+	var names := PackedStringArray()
+	for i: int in split.missing:
+		names.append("J%d" % (i + 1))
+	_lost_label.visible = not names.is_empty()
+	_resume.disabled = _lost_label.visible
+	if _lost_label.visible:
+		_lost_label.text = "Controle desconectado (%s)\nReconecte ou aperte A em outro controle livre." % ", ".join(names)
+		if split.device_index(GameInput.KEYBOARD) < 0:
+			_lost_label.text += "\nEspaço para assumir com o teclado."
+		if not scoreboard.final_mode:
+			_set_paused(true)
+	elif paused:
+		_resume.grab_focus()
+
+
+func _capture_mouse() -> void:
+	GameInput.capture_on_click = not split or split.device_index(GameInput.KEYBOARD) >= 0
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if GameInput.capture_on_click else Input.MOUSE_MODE_HIDDEN
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not split and event.is_action_pressed("pause"):
+		_set_paused(not paused)
+	elif not split and event.is_action_pressed("reset_car") and Net.mode != Net.Mode.CLIENT:
 		if sim.state == MatchSim.State.GAME_OVER:
 			_play_again()
 		elif Net.mode == Net.Mode.OFFLINE and bots == null:
@@ -780,12 +877,29 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _set_paused(p: bool) -> void:
+	if not p and split and not split.missing.is_empty():
+		return
 	paused = p
 	if _music != null:
 		_music.volume_db = -14.0 if p else -6.0
-	GameInput.capture_on_click = not p
 	pause_panel.visible = p
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if p else Input.MOUSE_MODE_CAPTURED
+	if p:
+		GameInput.capture_on_click = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if split and not is_instance_valid(_settings_panel):
+			if _resume.disabled:
+				_settings_button.grab_focus()
+			else:
+				_resume.grab_focus()
+	else:
+		_capture_mouse()
+
+
+func _open_settings() -> void:
+	_settings_panel = SettingsPanel.new()
+	pause_panel.add_child(_settings_panel)
+	if split:
+		_settings_panel.closed.connect(func(): _set_paused.call_deferred(true))
 
 
 func _build_pause_menu() -> void:
@@ -803,8 +917,16 @@ func _build_pause_menu() -> void:
 	pause_panel.add_child(dim)
 	var box := UI.center_column(pause_panel, 380)
 	box.add_child(UI.label("PAUSA" if Net.mode == Net.Mode.OFFLINE else "MENU", 44))
-	box.add_child(UI.button("Continuar", func(): _set_paused(false)))
-	box.add_child(UI.button("Configurações", func(): pause_panel.add_child(SettingsPanel.new())))
+	if split:
+		_lost_label = UI.label("", 19, Color("ffbb67"))
+		_lost_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_lost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_lost_label.hide()
+		box.add_child(_lost_label)
+	_resume = UI.button("Continuar", func(): _set_paused(false))
+	box.add_child(_resume)
+	_settings_button = UI.button("Configurações", _open_settings)
+	box.add_child(_settings_button)
 	if Net.mode == Net.Mode.HOST:
 		box.add_child(UI.button("Voltar todos ao lobby", func(): Net.back_to_lobby()))
 	box.add_child(UI.button("Sair para o menu", _quit_to_menu))
@@ -815,7 +937,13 @@ func _show_final_later(winner: int) -> void:
 	await get_tree().create_timer(2.5).timeout
 	if sim.state == MatchSim.State.GAME_OVER:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if split:
+			GameInput.capture_on_click = false
+			paused = false
+			pause_panel.hide()
 		scoreboard.show_final(winner)
+		if split:
+			scoreboard._buttons.get_child(0).grab_focus()
 
 
 func _play_again() -> void:
@@ -828,6 +956,9 @@ func _play_again() -> void:
 	_feed_timer = 0.0
 	_center_timer = 0.0
 	scoreboard.hide_board()
+	if split:
+		split.kickoff()
+		_set_paused(not split.missing.is_empty())
 
 
 func _update_scoreboard() -> void:
@@ -837,7 +968,8 @@ func _update_scoreboard() -> void:
 		if sim.state != MatchSim.State.GAME_OVER:
 			scoreboard.hide_board()   # o host começou outra partida
 		return
-	var want := Input.is_physical_key_pressed(KEY_TAB) or Input.is_joy_button_pressed(0, JOY_BUTTON_BACK)
+	var back := split.scoreboard_pressed() if split else Input.is_joy_button_pressed(0, JOY_BUTTON_BACK)
+	var want := not paused and (Input.is_physical_key_pressed(KEY_TAB) or back)
 	if want and not scoreboard.visible:
 		scoreboard.show_live()
 	elif not want and scoreboard.visible:
@@ -867,17 +999,21 @@ func _exit_tree() -> void:
 
 func _process(delta: float) -> void:
 	camera.rear_allowed = not paused and not death_replay.active and not (replay and replay.playing)
-	if death_replay.active or not camera.is_processing():
+	if split:
+		split.update_views(paused, replay != null and replay.playing)
+	elif death_replay.active or not camera.is_processing():
 		GameInput.consume_mouse_look()
 	_measure_performance()
 	# Lido direto do Input (como o pulo do carro): assim o placar do TAB aberto não engole o clique
-	if replay and replay.playing and not paused and Input.is_action_just_pressed("jump"):
+	if not split and replay and replay.playing and not paused and Input.is_action_just_pressed("jump"):
 		_vote_skip()
 	elif _is_watching() and not replay.playing and not paused and Input.is_action_just_pressed("jump"):
 		_watch_other()
 	_update_hud(delta)
 	_update_crowd(delta)
 	_update_wall_lights()
+	if _turf and not paused:
+		_turf.roll(car_nodes, delta)
 	_update_scoreboard()
 
 
@@ -918,7 +1054,7 @@ func _show_center(text: String, sub: String, seconds: float) -> void:
 
 func _feed(line: String) -> void:
 	_feed_lines.append(line)
-	if _feed_lines.size() > 4:
+	if _feed_lines.size() > (1 if split else 4):
 		_feed_lines.pop_front()
 	hud_feed.text = "\n".join(_feed_lines)
 	_feed_timer = 5.0
@@ -1008,7 +1144,9 @@ func _build_hud() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(root)
-	if sim.twisted_metal:
+	if split and sim.twisted_metal:
+		combat_view = split.build_combat(self)
+	elif sim.twisted_metal:
 		combat_view = CombatView.new()
 		root.add_child(combat_view)
 		combat_view.setup(self, sim, car_nodes, local_index, camera)
@@ -1101,6 +1239,23 @@ func _build_hud() -> void:
 	help.position = Vector2(14, -50)
 	help.text = ("R: novo kickoff   " if Net.mode == Net.Mode.OFFLINE and bots == null else "") + "F1: hitbox   F3: dados de física   Esc: menu"
 	root.add_child(help)
+	if split:
+		help.hide()
+		boost_box.hide()
+		board.position.y = 2
+		hud_feed.add_theme_font_size_override("font_size", 19)
+		hud_feed.clip_text = true
+		if not hud_objective:
+			hud_objective = _make_label(19)
+			hud_objective.text = "MISTO" if sim.twisted_metal else "FUTEBOL"
+			root.add_child(hud_objective)
+		hud_objective.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		hud_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		hud_objective.position = Vector2(20, 19)
+		hud_center.add_theme_font_size_override("font_size", 74)
+		hud_sub.add_theme_font_size_override("font_size", 23)
+		hud_center.position.y = -88
+		hud_sub.position.y = 12
 
 
 ## Placar do modo "Quem toma gol sai": o nome de quem joga ao lado dos gols dele, e embaixo quem está de fora.
@@ -1162,15 +1317,21 @@ func _build_environment() -> void:
 		sun.light_color = Color("b7cdff")
 		sun.light_energy = .85
 		sun.rotation_degrees = Vector3(-39, -32, 0)
+	else:
+		Maps.light_pitch(Net.map, sun)
 	add_child(sun)
 	_sun = sun
 
 
 ## Aplica a qualidade gráfica ao cenário (ao montar e quando muda no menu de pausa).
 func _apply_quality() -> void:
+	if split:
+		split.apply_quality()
 	Quality.apply_environment(_env)
 	Quality.apply_sun(_sun, 75.0 if Quality.level == Quality.HIGH else 120.0)
 	Quality.apply_arena(_arena_mat, _glass_mat)
+	if _turf:
+		_turf.apply_quality()
 	_lit_ball_pos = Vector3.INF
 	_lit_car_pos = Vector3.INF
 
@@ -1190,9 +1351,15 @@ func _build_arena() -> void:
 	glass.set_shader_parameter("height", RL.ARENA_HEIGHT)
 	if Maps.is_industrial(Net.map):
 		glass.set_shader_parameter("glass_bottom", 1.45)
+	elif sim.marsh:
+		glass.set_shader_parameter("glass_bottom", 1.05)
 	_arena_mat = mat
 	_glass_mat = glass
 	Maps.apply_arena(Net.map, mat)
+	if not Maps.is_industrial(Net.map):
+		_turf = Turf.new()
+		_turf.setup(mat, Net.map == Maps.CHAMPIONS, true, sim.marsh)
+		add_child(_turf)
 	stadium = Maps.create_stadium(Net.map)
 	add_child(stadium)
 	if sim.port:
@@ -1221,17 +1388,16 @@ func _build_goal_frames() -> void:
 
 ## Placas, letreiros e luminárias: dão referência de tamanho à arena.
 func _build_arena_details() -> void:
-	if Maps.is_industrial(Net.map):
+	if sim.marsh or Maps.is_industrial(Net.map):
 		return
 	var hx := RL.ARENA_HALF_X
 	var hz := RL.ARENA_HALF_Z
 	# Letreiro no meio de cada parede lateral
 	for side in [1.0, -1.0]:
-		_add_sign("FARIAS LEAGUE", Vector3(side * (hx - 0.06), 9.0, 0.0), -90.0 * side, 0.013, Color(1, 1, 1))
-	# Nome do time em cima de cada gol (mais alto no estádio aberto, para não tapar o telão)
-	var name_y := 16.0 if Maps.is_open_air(Net.map) else 11.0
-	_add_sign("AZUL", Vector3(0, name_y, hz - 0.06), 180.0, 0.016, Car.TEAM_COLORS[0].lightened(0.35))
-	_add_sign("LARANJA", Vector3(0, name_y, -hz + 0.06), 0.0, 0.016, Car.TEAM_COLORS[1].lightened(0.3))
+		_add_sign("FARIAS LEAGUE", Vector3(side * (hx - 0.06), 8.5, 0.0), -90.0 * side, 0.007, Color(1, 1, 1))
+	# Mantenha o nome na travessa, sem cobrir o placar eletrônico.
+	_add_sign("AZUL", Vector3(0, 7.22, hz - 0.06), 180.0, .005, Car.TEAM_COLORS[0].lightened(.55))
+	_add_sign("LARANJA", Vector3(0, 7.22, -hz + 0.06), 0.0, .005, Car.TEAM_COLORS[1].lightened(.48))
 	# Placas de propaganda baixas nas paredes laterais (em cima da curva do chão)
 	var board_mat := StandardMaterial3D.new()
 	board_mat.albedo_color = Color(0.05, 0.06, 0.1)
@@ -1253,18 +1419,6 @@ func _build_arena_details() -> void:
 			plate.rotation_degrees.y = -90.0 * side
 			add_child(plate)
 			_add_sign("FL", Vector3(side * (hx - 0.1), RL.ARENA_FILLET + 1.0, z), -90.0 * side, 0.006, Car.TEAM_COLORS[0 if z > 0 else 1].lightened(0.5))
-	if Maps.is_open_air(Net.map):
-		return
-	# Luminárias no teto
-	var lamp := StandardMaterial3D.new()
-	lamp.albedo_color = Color(1, 1, 1)
-	lamp.emission_enabled = true
-	lamp.emission = Color(1.0, 0.97, 0.9)
-	lamp.emission_energy_multiplier = 1.8
-	for x in [-16.0, 0.0, 16.0]:
-		for z in [-28.0, -9.5, 9.5, 28.0]:
-			var light_box := _add_box(Vector3(1.2, 0.08, 7.0), Vector3(x, RL.ARENA_HEIGHT - 0.06, z), lamp)
-			light_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _add_sign(text: String, p: Vector3, yaw_deg: float, px: float, color: Color) -> void:
@@ -1419,9 +1573,7 @@ func _sync_pads() -> void:
 func _build_ball() -> void:
 	ball_node = Node3D.new()
 	ball_node.name = "Ball"
-	var model := BALL_SCENE.instantiate() as Node3D
-	ball_node.add_child(model)
-	_fit_ball_model(model)
+	ball_node.add_child(BallLooks.create(Net.local_ball))
 	# F1: esfera de colisão da bola (amarela, como a hitbox dos carros)
 	_ball_hitbox = MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -1443,81 +1595,6 @@ func _build_ball() -> void:
 	var marker := BallMarker.new()
 	marker.ball = ball_node
 	add_child(marker)
-
-
-## O mesmo BALL_SCENE é usado em todas as partidas. Guarde somente o ajuste visual.
-static var _ball_fit := Transform3D.IDENTITY
-static var _ball_fit_ready := false
-
-
-## Encaixa o modelo 3D da bola na esfera de colisão. O modelo tem gomos em relevo e não é
-## simétrico, então a caixa (AABB) dele fica deslocada e maior que a esfera de verdade: antes a
-## bola aparecia menor que a colisão e fora do centro (ela "bambeava" ao girar). Aqui ajustamos
-## uma esfera aos vértices (mínimos quadrados), centralizamos nela e escalamos o raio mediano
-## para o raio visual do RL (92.75 uu; a colisão é 91.25 uu).
-func _fit_ball_model(model: Node3D) -> void:
-	if _ball_fit_ready:
-		model.transform = _ball_fit
-		return
-	var pts := PackedVector3Array()
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		var m := mi as MeshInstance3D
-		if m.mesh == null:
-			continue
-		var xf := _relative_xf(model, m)
-		for si in m.mesh.get_surface_count():
-			var arr := m.mesh.surface_get_arrays(si)
-			for v in (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array):
-				pts.append(xf * v)
-	if pts.size() < 8:
-		return
-	# Esfera por mínimos quadrados: |p|² = 2 c·p + k  (k = r² - |c|²)
-	var ata := []
-	for i in 4:
-		ata.append([0.0, 0.0, 0.0, 0.0, 0.0])
-	for p in pts:
-		var row := [2.0 * p.x, 2.0 * p.y, 2.0 * p.z, 1.0]
-		var y := p.length_squared()
-		for i in 4:
-			for j in 4:
-				ata[i][j] += row[i] * row[j]
-			ata[i][4] += row[i] * y
-	for c in 4:   # eliminação de Gauss
-		var piv := c
-		for r in range(c + 1, 4):
-			if absf(ata[r][c]) > absf(ata[piv][c]):
-				piv = r
-		var tmp = ata[c]; ata[c] = ata[piv]; ata[piv] = tmp
-		if absf(ata[c][c]) < 1e-12:
-			return
-		for r in 4:
-			if r != c:
-				var f: float = ata[r][c] / ata[c][c]
-				for k in range(c, 5):
-					ata[r][k] -= f * ata[c][k]
-	var center := Vector3(ata[0][4] / ata[0][0], ata[1][4] / ata[1][1], ata[2][4] / ata[2][2])
-	var dists := PackedFloat32Array()
-	for p in pts:
-		dists.append(p.distance_to(center))
-	dists.sort()
-	var r_med := dists[dists.size() / 2]
-	if r_med <= 0.0:
-		return
-	var s := BALL_VISUAL_RADIUS / r_med
-	model.scale = Vector3.ONE * s
-	model.position = -center * s
-	_ball_fit = model.transform
-	_ball_fit_ready = true
-
-
-static func _relative_xf(root: Node3D, n: Node3D) -> Transform3D:
-	var xf := Transform3D.IDENTITY
-	var cur: Node = n
-	while cur != null and cur != root:
-		if cur is Node3D:
-			xf = (cur as Node3D).transform * xf
-		cur = cur.get_parent()
-	return xf
 
 
 # ---------------------------------------------------------------- Testes automáticos
@@ -1716,6 +1793,12 @@ func _ballfit_shots(dir: String) -> void:
 func _update_wall_lights() -> void:
 	var bp := ball_node.global_position if ball_node else Vector3(0, -100, 0)
 	var cp := car_nodes[_view_index()].global_position
+	if split and split.visible and not paused:
+		var focuses := split.current_focuses()
+		_arena_mat.set_shader_parameter("local_focus", focuses)
+		_glass_mat.set_shader_parameter("local_focus", focuses)
+		if sim.port:
+			(stadium as PortStadium).set_local_focus(focuses)
 	if sim.port:
 		var focus: Vector3 = death_replay._focus if death_replay.playing else cp
 		(stadium as PortStadium).set_focus(focus if focus.y >= -.1 else Vector3.INF)

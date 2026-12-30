@@ -48,7 +48,7 @@ func _ready() -> void:
 	var help := Label.new()
 	help.add_theme_font_size_override("font_size", 16)
 	help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
-	help.text = "Controle de Xbox: RT acelera, LT ré, A pulo, B boost, X powerslide/air roll, Y ball cam,\nLB/RB air roll, analógico direito olha em volta, Start menu.\nTeclado: W/S acelera/ré, A/D direção, botão direito pulo, botão esquerdo boost,\nShift powerslide, Q/E air roll, Espaço ball cam, Esc menu.\nSegure o botão do meio para olhar para trás. F ou L3 pula a câmera de morte."
+	help.text = "Xbox  ·  RT acelera, LT ré, A pulo, B boost, X powerslide/air roll, Y ball cam,\nLB/RB air roll, analógico direito olha em volta, Start menu.\nTeclado  ·  W/S acelera/ré, A/D direção, botão direito pulo, botão esquerdo boost,\nShift powerslide, Q/E air roll, Espaço ball cam, Esc menu.\nPara olhar para trás, segure R3 ou o botão do meio do mouse.\nF ou L3 dispara a metralhadora ou pula a câmera de morte.\nG ou direcional para cima (D-pad) dispara a bazuca."
 	ctl.add_child(help)
 
 	var av := _page(tabs, "Áudio e vídeo")
@@ -56,6 +56,7 @@ func _ready() -> void:
 	_slider(av, "Efeitos", "volume_effects", 0, 1, 0.05, "%.0f%%", 100.0)
 	_slider(av, "Motor e boost", "volume_engine", 0, 1, 0.05, "%.0f%%", 100.0)
 	_slider(av, "Música", "volume_music", 0, 1, 0.05, "%.0f%%", 100.0)
+	_track_row(av)
 	_quality_row(av)
 	_check(av, "Reduzir gráficos automaticamente se a partida ficar lenta", "adaptive_graphics")
 	_check(av, "Tela cheia", "fullscreen")
@@ -114,6 +115,33 @@ func _slider(parent: Control, text: String, key: String, lo: float, hi: float, s
 		Settings.set(key, v)
 		val.text = fmt % (v * show_scale)
 		Settings.apply())
+
+
+func _track_row(parent: Control) -> void:
+	var row := HBoxContainer.new()
+	var label := UI.label("Música do menu", 18)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.custom_minimum_size.x = 330
+	row.add_child(label)
+	var pick := OptionButton.new()
+	pick.name = "MusicaMenu"
+	pick.fit_to_longest_item = false
+	pick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pick.add_theme_font_size_override("font_size", 18)
+	pick.tooltip_text = "Adicione arquivos MP3 ou OGG em %s e reabra as configurações." % Settings.music_folder()
+	var tracks := Settings.menu_tracks()
+	var selected := Settings.selected_track()
+	for key in tracks:
+		pick.add_item(tracks[key])
+		pick.set_item_metadata(pick.item_count - 1, key)
+		if key == selected:
+			pick.select(pick.item_count - 1)
+	pick.item_selected.connect(func(index: int):
+		Settings.menu_track = pick.get_item_metadata(index)
+		Settings.menu_track_changed.emit())
+	row.add_child(pick)
+	parent.add_child(row)
 
 
 ## Baixa | Média | Alta, com uma linha explicando o nível escolhido.

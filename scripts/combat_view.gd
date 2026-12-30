@@ -32,13 +32,17 @@ var show_radar := true
 var _heading := Vector2.UP
 
 
-func setup(game: Node3D, match_sim: MatchSim, nodes: Array[Car], local: int, camera: GameCamera) -> void:
+func setup_hud(match_sim: MatchSim, nodes: Array[Car], local: int, camera: GameCamera) -> void:
 	sim = match_sim
 	cars = nodes
 	me = local
 	cam = camera
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func setup(game: Node3D, match_sim: MatchSim, nodes: Array[Car], local: int, camera: GameCamera) -> void:
+	setup_hud(match_sim, nodes, local, camera)
 	var gun_model: PackedScene = load("res://assets/weapons/machine_gun.glb")
 	var launcher_model: PackedScene = load("res://assets/weapons/bazooka.glb")
 	var bomb_model: PackedScene = load("res://assets/weapons/bomb.glb")
@@ -144,7 +148,7 @@ func sync(replaying: bool, recorded: Array[CombatSim.Slot] = []) -> void:
 	visible = not replaying and sim.state != MatchSim.State.GAME_OVER and sim.state != MatchSim.State.GOAL
 	# Durante os três segundos de demolição a física estaciona o carro sob o campo.
 	var freeze := (not cars[me].visible or not recorded.is_empty()) and not replaying
-	if _frozen != freeze:
+	if not sim.local_multiplayer and _frozen != freeze:
 		_frozen = freeze
 		cam.set_process(not freeze)
 		if not freeze:
@@ -215,6 +219,9 @@ func _text(at: Vector2, caption: String, px: int, color := Color.WHITE) -> void:
 
 
 func _draw() -> void:
+	if sim.local_multiplayer:
+		_draw_local()
+		return
 	var s := sim.combat.slots[me]
 	var origin := Vector2(18, size.y - 166)
 	var color := ICE if s.shield > 0 else (MINT if s.hp > 30 else ALERT)
@@ -236,12 +243,16 @@ func _draw() -> void:
 	var pad := not Input.get_connected_joypads().is_empty()
 	_text(origin + Vector2(16, 67), ("L3" if pad else "F") + "   METRALHADORA", 15)
 	_text(origin + Vector2(219, 67), "AUTO", 15, ICE)
-	_text(origin + Vector2(16, 90), ("R3" if pad else "G") + "   BAZUCA", 15)
+	_text(origin + Vector2(16, 90), ("↑" if pad else "G") + "   BAZUCA", 15)
 	_text(origin + Vector2(219, 90), "PRONTA" if s.reload == 0 else "%.1f s" % (s.reload * RL.DT), 15, AMBER)
 	if not cam.current or s.hp <= 0:
 		return
 	if sim.battle_only and show_radar:
 		_draw_radar()
+	_draw_targets(Vector2.ONE)
+
+
+func _draw_targets(projection_scale: Vector2) -> void:
 	var target := sim.combat.target(sim, me)
 	for i in cars.size():
 		if i == me or not cars[i].visible or sim.combat.slots[i].hp <= 0:
@@ -252,14 +263,14 @@ func _draw() -> void:
 		if not cam.is_position_in_frustum(pos):
 			continue
 		var enemy := sim.combat.slots[i]
-		var p := cam.unproject_position(pos + Vector3.UP * .86)
+		var p := (cam.unproject_position(pos + Vector3.UP * .86) * projection_scale)
 		if cam.global_position.distance_to(pos) > 7.0:
-			p.y = maxf(p.y, cam.unproject_position(pos + Vector3.UP * 1.1).y + 14)
+			p.y = maxf(p.y, (cam.unproject_position(pos + Vector3.UP * 1.1) * projection_scale).y + 14)
 		var tint: Color = ICE if enemy.shield > 0 else Car.TEAM_COLORS[sim.car_team[i]].lightened(.20)
 		draw_rect(Rect2(p - Vector2(32, 4), Vector2(64, 8)), INK)
 		draw_rect(Rect2(p - Vector2(30, 2), Vector2(.60 * enemy.hp, 4)), tint)
 		if i == target:
-			var center := cam.unproject_position(pos + Vector3.UP * .23)
+			var center := (cam.unproject_position(pos + Vector3.UP * .23) * projection_scale)
 			var radius := clampf(center.distance_to(p), 20, 80)
 			for side in [-1, 1]:
 				var v := Vector2(side * radius, 0)
@@ -340,3 +351,28 @@ func _draw_radar() -> void:
 			draw_arc(pos, 8, 0, TAU, 16, ICE, 1.5, true)
 	draw_colored_polygon(PackedVector2Array([CENTER + Vector2(0, -9), CENTER + Vector2(7, 7),
 			CENTER + Vector2(0, 4), CENTER + Vector2(-7, 7)]), Color.WHITE)
+
+
+## Os modelos e efeitos de todas as armas são montados uma única vez.
+## Os outros quadrantes só desenham informações, na escala da interface.
+func _draw_local() -> void:
+	var s := sim.combat.slots[me]
+	if s.hp <= 0:
+		return
+	var hp_color := ICE if s.shield > 0 else (MINT if s.hp > 30 else ALERT)
+	var pad := cam.device >= 0
+	var at := Vector2(14, size.y - 73)
+	draw_rect(Rect2(at, Vector2(199, 60)), INK)
+	draw_rect(Rect2(at, Vector2(4, 60)), hp_color)
+	_text(at + Vector2(14, 23), "VIDA  %d" % s.hp, 17, hp_color)
+	draw_rect(Rect2(at + Vector2(103,12), Vector2(82,9)), Color("354159"))
+	draw_rect(Rect2(at + Vector2(103,12), Vector2(.82 * s.hp,9)), hp_color)
+	var key := "↑" if pad else "G"
+	_text(at + Vector2(14, 48), key + "  BAZUCA", 16)
+	_text(at + Vector2(116, 48), "PRONTA" if s.reload == 0 else "%.1f s" % (s.reload * RL.DT), 15, AMBER)
+	if sim.battle_only and show_radar:
+		var scale_radar := .65 if size.y < 600 else .83
+		draw_set_transform(Vector2(size.x - 196.0 * scale_radar, 0), 0, Vector2.ONE * scale_radar)
+		_draw_radar()
+		draw_set_transform(Vector2.ZERO, 0)
+	_draw_targets(size / cam.get_viewport().get_visible_rect().size)

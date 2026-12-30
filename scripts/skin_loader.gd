@@ -7,6 +7,7 @@ class_name SkinLoader
 ## centraliza na largura e apoia a parte de baixo no chão.
 
 const DEFAULT_SKIN := "octane.glb"
+const Wick := preload("res://scripts/wick_motion.gd")
 
 
 static func skins_dir() -> String:
@@ -37,6 +38,15 @@ static func list_skins() -> PackedStringArray:
 
 ## Nome para mostrar na tela: "corsa_wind.glb" vira "Corsa Wind", "c4.glb" vira "C4".
 static func display_name(file_name: String) -> String:
+	match file_name.to_lower():
+		"buzz_rc.glb": return "Buzz no RC"
+		"woody_rex.glb": return "Woody no Rex"
+		"john_wick.glb": return "John Wick"
+		"shrek_vespa.glb": return "Shrek na Vespa"
+		"goku_nuvem.glb": return "Goku na Nuvem"
+		"knuckles_kart.glb": return "Knuckles Kart"
+		"cj_tronco.glb": return "CJ no Tronco"
+		"leon_banana.glb": return "Leon na Banana"
 	var words := PackedStringArray()
 	for wd in file_name.get_basename().replace("-", "_").split("_", false):
 		words.append(wd.substr(0, 1).to_upper() + wd.substr(1))
@@ -49,7 +59,7 @@ static func load_skin(file_name: String, team_color: Color) -> Node3D:
 	var model := _load_model(path)
 	if model == null:
 		return null
-	var pivot := Node3D.new()
+	var pivot := Wick.new() if file_name.to_lower() == "john_wick.glb" else Node3D.new()
 	pivot.name = "Skin"
 	var holder := Node3D.new()   # recebe rotação, escala e posição de encaixe
 	holder.add_child(model)
@@ -57,6 +67,8 @@ static func load_skin(file_name: String, team_color: Color) -> Node3D:
 	_apply_options(holder, model, path)
 	_fit(pivot, holder, file_name)
 	apply_team_color(model, team_color)
+	if pivot is Wick:
+		(pivot as Wick).setup()
 	var anim := find_animation(pivot)
 	if anim != null and anim.has_animation("Idle"):
 		anim.play("Idle")

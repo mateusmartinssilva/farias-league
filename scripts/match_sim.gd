@@ -15,6 +15,7 @@ var ball := BallPhysics.new()
 var ball_active := true
 var twisted_metal := false  # armas habilitadas no Misto e no Twisted Metal
 var port := false
+var marsh := false
 var battle_only := false  # sem bola, com placar de eliminações
 var deaths := PackedInt32Array()
 var combat: CombatSim
@@ -35,6 +36,7 @@ var last_touch := -1
 var events: Array = []   # {"type": ...} gerados neste tick; quem desenha consome e limpa
 var rng := RandomNumberGenerator.new()
 var training_mode := false  # sem relógio (usado no modo treino)
+var local_multiplayer := false  # humanos compartilhando o mesmo PC
 var goal_pause := RL.GOAL_PAUSE   # pausa depois do gol (o jogo aumenta para caber o replay)
 
 # Modo "Quem toma gol sai" (3 jogadores): 1x1 com um de fora. O gol é do jogador, não do time:
@@ -93,6 +95,7 @@ func add_car(team: int, player_name: String = "", skin: String = "") -> int:
 		combat.add_car(skin)
 	var c := CarPhysics.new()
 	c.port = port
+	c.marsh = marsh
 	cars.append(c)
 	car_team.append(team)
 	car_name.append(player_name)
@@ -223,6 +226,9 @@ func start_kickoff() -> void:
 func step(controls: Array, dt: float = RL.DT) -> void:
 	tick += 1
 	_update_state(dt)
+	if local_multiplayer and state == State.GAME_OVER:
+		# Nenhum controle ou contato pode modificar o placar após o apito.
+		return
 
 	var frozen := state == State.COUNTDOWN
 	var idle := CarControls.new()
@@ -718,8 +724,39 @@ func _respawn_after_demo(i: int) -> void:
 			spot = -spot
 		var yaw := PI * 0.5 if team == 0 else -PI * 0.5
 		t = Transform3D(Basis(Vector3.UP, yaw - PI * 0.5), Vector3(spot.x * RL.UU, RL.CAR_RESPAWN_Z, -spot.y * RL.UU))
+	if local_multiplayer and not _free_respawn(t.origin):
+		t = _local_alternative(team, t)
 	cars[i].reset(t, RL.BOOST_SPAWN_AMOUNT)
 	events.append({"type": "respawn", "car": i})
+
+
+func _free_respawn(pos: Vector3) -> bool:
+	const GAP_SQ := 2.0 * 2.0
+	if ball_active and pos.distance_squared_to(ball.pos) < GAP_SQ:
+		return false
+	for other in cars:
+		if not other.is_demoed and other.pos.distance_squared_to(pos) < GAP_SQ:
+			return false
+	return true
+
+
+## O Porto já escolheu a vaga mais distante. No estádio, tente primeiro as
+## outras vagas de retorno. Se todas estiverem ocupadas, use a própria largada.
+func _local_alternative(team: int, spawn: Transform3D) -> Transform3D:
+	var orange := team == 1
+	if not port:
+		for spot: Vector2 in RL.RESPAWN_SPOTS:
+			var p := RL.rl_to_godot_xy(-spot if orange else spot)
+			p.y = RL.CAR_RESPAWN_Z
+			if _free_respawn(p):
+				return Transform3D(spawn.basis, p)
+	var starts := PortLayout.START.size() if port else RL.KICKOFF_SPAWNS.size()
+	for k in starts:
+		var t := PortLayout.spawn(PortLayout.START[k], orange) if port else RL.spawn_transform(k, orange)
+		t.origin.y = RL.CAR_RESPAWN_Z
+		if _free_respawn(t.origin):
+			return t
+	return spawn
 
 
 # ---------------------------------------------------------------- Rede

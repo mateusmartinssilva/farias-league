@@ -2,6 +2,8 @@ extends SceneTree
 ## godot --headless --path . --script res://tools/tests/exhaust_test.gd
 
 const COUNTS := {
+	"john_wick.glb": 2, "buzz_rc.glb": 2, "woody_rex.glb": 2,
+	"knuckles_kart.glb": 2, "cj_tronco.glb": 2, "leon_banana.glb": 2, "goku_nuvem.glb": 1, "shrek_vespa.glb": 1,
 	"flintstones.glb": 2, "toyota_supra.glb": 1, "mazda_rx7.glb": 1, "bmw_m3_gtr.glb": 2, "golf_gti.glb": 4,
 	"mario_kart.glb": 2, "crash_kart.glb": 4, "bob_esponja.glb": 1, "BYD_dolphin_mini.glb": 2,
 	"c4.glb": 1, "corsa_wind.glb": 1, "fox.glb": 1, "maquina_misterio.glb": 2,
@@ -72,6 +74,18 @@ func _run() -> void:
 			_check(spot.global_transform.is_equal_approx(source.global_transform), file + " alinhamento")
 			_check(flame.global_basis.y.normalized().dot(source.global_basis.z) > .999, file + " inclinação")
 			var pos: Vector3 = fire.to_local(spot.global_position)
+			if file in ["buzz_rc.glb", "woody_rex.glb"]:
+				var jet := fire._skin.find_child("ToyJetLeft" if i == 0 else "ToyJetRight", true, false) as Node3D
+				for clip in ["Drive", "Jump"]:
+					for car in cars:
+						car._anim.play(clip)
+						car._anim.seek(.29, true)
+						car._anim.pause()
+					# A Godot atualiza o RemoteTransform3D ao propagar a transformação.
+					await process_frame
+					_check(jet != null and spot.global_position.distance_to(jet.global_position) < .002, file + " bocal " + clip)
+					_check(spot.global_basis.z.normalized().dot(jet.global_basis.z.normalized()) > .999, file + " eixo")
+					_check(spot.global_transform.is_equal_approx(source.global_transform), file + " fumaça " + clip)
 			if file == "mario_kart.glb":
 				_check(absf(pos.y - .2712) < .002 and absf(pos.z - .4503) < .002, "escapes Mario")
 			if file == "crash_kart.glb":

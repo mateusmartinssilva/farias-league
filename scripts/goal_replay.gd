@@ -138,7 +138,9 @@ func _kickoff_soon() -> void:
 
 ## Texto embaixo de "REPLAY": como pular e quantos já votaram.
 func set_vote_hint(votes: int, need: int, voted: bool) -> void:
-	if need <= 1:
+	if game.sim.local_multiplayer:
+		_hint.text = "A ou botão direito para pular"
+	elif need <= 1:
 		_hint.text = "Botão direito para pular"
 	elif voted:
 		_hint.text = "Você votou para pular  ·  %d de %d votos" % [votes, need]

@@ -57,4 +57,4 @@ func _seat_crowd() -> void:
 		var pos := Vector3(cm[i], cm[i + 1], cm[i + 2]) * 0.01
 		var face := Vector3(-pos.x, 0, -pos.z)
 		xforms.append(Transform3D(Basis.looking_at(face, Vector3.UP).scaled(Vector3.ONE * rng.randf_range(0.95, 1.15)), pos))
-	_spawn_crowd(xforms, _far_person_mesh(), rng)
+	_spawn_crowd(xforms, _person_mesh(), rng, _person_mesh(true))

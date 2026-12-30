@@ -16,6 +16,27 @@ class Outlet:
 
 
 static func ports(file: String, skin: Node3D) -> Array[Outlet]:
+	var name := file.to_lower()
+	if name in ["john_wick.glb", "buzz_rc.glb", "woody_rex.glb"]:
+		# Os dois bocais já incluem o encaixe da skin e a inclinação das costas.
+		var jets: Array[Outlet] = []
+		var prefix := "WickJet" if name == "john_wick.glb" else "ToyJet"
+		for marker_name in [prefix + "Left", prefix + "Right"]:
+			var nozzle := skin.find_child(marker_name, true, false) as Node3D
+			if nozzle == null:
+				continue
+			# Transformação local do carro, mesmo antes de entrar na árvore.
+			var xf := nozzle.transform
+			var parent := nozzle.get_parent_node_3d()
+			while parent != null and parent != skin:
+				xf = parent.transform * xf
+				parent = parent.get_parent_node_3d()
+			var opening := .021 if name == "john_wick.glb" else (.025 if name == "woody_rex.glb" else .023)
+			var radius := opening * sqrt(xf.basis.x.length() * xf.basis.y.length())
+			var length := .45 if name == "john_wick.glb" else .60
+			jets.append(Outlet.new(xf.origin, xf.basis.z, radius, length * xf.basis.z.length()))
+		if jets.size() == 2:
+			return jets
 	var outlets := _profile(file, skin)
 	if skin != null and skin.has_meta("skin_fit"):
 		var fit: Transform3D = skin.get_meta("skin_fit")
@@ -28,6 +49,19 @@ static func ports(file: String, skin: Node3D) -> Array[Outlet]:
 
 static func _profile(file: String, skin: Node3D) -> Array[Outlet]:
 	match file.to_lower():
+		"shrek_vespa.glb":
+			return [Outlet.new(Vector3(-.2065, -.0832, .4445), Vector3.BACK, .032, .60)]
+		"goku_nuvem.glb":
+			return [Outlet.new(Vector3(.055, .034, .450), Vector3.BACK, .036, .66)]
+		"cj_tronco.glb":
+			return _pair(.1675, -.0513, .3787)
+		"knuckles_kart.glb":
+			return _pair(.10541, .02881, .46024)
+		"leon_banana.glb":
+			return [
+				Outlet.new(Vector3(-.2435, .142, .447), Vector3(-.045, .57, .82), .020, .53),
+				Outlet.new(Vector3(.2447, .142, .447), Vector3(.045, .57, .82), .020, .53),
+			]
 		"flintstones.glb":
 			# Pontas dos troncos, acima do eixo do rolo traseiro.
 			return _pair(.410, .038, .441)

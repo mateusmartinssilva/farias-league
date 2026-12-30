@@ -12,9 +12,13 @@ extends RefCounted
 ##   5. aplica suspensão e atrito, integra (gravidade), colide a hitbox, integra a posição
 
 const NUM_WHEELS := 4
+const KART_CRUISE := 10.7
+const KART_TOP := 16.5
 
 # ---------------------------------------------------------------- Estado público
+const Mud := preload("res://scripts/marsh_mud.gd")
 var port := false
+var marsh := false
 var _near_box := -1
 var pos := Vector3.ZERO
 var basis := Basis.IDENTITY
@@ -175,6 +179,49 @@ func _impulse_denom(rel: Vector3, n: Vector3) -> float:
 
 
 # ---------------------------------------------------------------- Tick
+## Variante da corrida. As quatro rodas ficam no piso da pista, fora do SDF
+## fechado dos estádios. Reusa motor, direção, atrito, drift e boost do jogo.
+func step_kart(input: CarControls, dt: float, grass: bool) -> void:
+	var c := input.copy()
+	c.clamp_fix()
+	c.jump = false
+	c.pitch = 0
+	c.yaw = 0
+	c.roll = 0
+	is_on_ground = true
+	num_wheels_contact = NUM_WHEELS
+	_force = Vector3.ZERO
+	for i in NUM_WHEELS:
+		w_contact[i] = true
+		w_normal[i] = Vector3.UP
+		w_hardpoint[i] = pos + basis * (RL.WHEEL_OFFSETS[i] as Vector3)
+		w_contact_point[i] = Vector3(w_hardpoint[i].x, pos.y - RL.CAR_SPAWN_REST_Z, w_hardpoint[i].z)
+		w_axle[i] = Basis(Vector3.UP, -w_steer[i]) * basis.x
+	var speed := vel.dot(forward())
+	_calc_friction_impulses()
+	_update_wheels(c, dt, NUM_WHEELS, speed, true)
+	_apply_friction_impulses(dt)
+	_update_boost(c, dt)
+	# O turbo continua permitindo ultrapassar, mas cresce e recua sem degraus.
+	vel += _force * (.64 * dt / RL.CAR_MASS)
+	vel.y = 0.0
+	ang_vel = Vector3.UP * clampf(ang_vel.y, -RL.CAR_MAX_ANG_SPEED, RL.CAR_MAX_ANG_SPEED)
+	if grass:
+		# Resistência gradual, inclusive com boost. Nada de freada instantânea na borda.
+		vel *= exp(-1.25 * dt)
+		var cap := 6.6 if is_boosting else 5.1
+		if vel.length_squared() > cap * cap:
+			vel = vel.move_toward(vel.normalized() * cap, 10.0 * dt)
+	elif not is_boosting and vel.length_squared() > KART_CRUISE * KART_CRUISE:
+		vel = vel.move_toward(vel.normalized() * KART_CRUISE, 4.2 * dt)
+	vel = vel.limit_length(KART_TOP)
+	pos += vel * dt
+	basis = (Basis(Vector3.UP, ang_vel.y * dt) * basis).orthonormalized()
+	_update_supersonic(dt)
+	_update_visual_spin(dt, speed)
+	last_controls = c
+
+
 func step(c: CarControls, dt: float) -> void:
 	c.clamp_fix()
 	if port:
@@ -326,7 +373,7 @@ func _calc_friction_impulses() -> void:
 		w_impulse[i] = total * friction_scale
 
 
-func _update_wheels(c: CarControls, dt: float, num_contact: int, forward_speed: float) -> void:
+func _update_wheels(c: CarControls, dt: float, num_contact: int, forward_speed: float, kart := false) -> void:
 	var abs_speed := absf(forward_speed)
 
 	# Powerslide analógico
@@ -343,6 +390,8 @@ func _update_wheels(c: CarControls, dt: float, num_contact: int, forward_speed: 
 
 	# Acelerador / freio
 	var drive_scale := RL.curve(RL.DRIVE_SPEED_TORQUE_CURVE, abs_speed)
+	if kart:
+		drive_scale = .70 * RL.curve(RL.DRIVE_SPEED_TORQUE_CURVE, abs_speed * (14.1 / KART_CRUISE))
 	var engine_throttle := real_throttle
 	if not c.handbrake:
 		if absf(real_throttle) >= RL.THROTTLE_DEADZONE:
@@ -394,6 +443,11 @@ func _update_wheels(c: CarControls, dt: float, num_contact: int, forward_speed: 
 			var ns := RL.curve(RL.NON_STICKY_FRICTION_CURVE, n.y)
 			lat *= ns
 			lon *= ns
+		if marsh:
+			var mud := Mud.amount(w_contact_point[i])
+			# Menos aderência traseira para deslizar em curva, sem impulso artificial.
+			lat *= 1.0 - mud * (.62 if i < 2 else .88)
+			lon *= 1.0 - .21 * mud
 		w_lat_friction[i] = lat
 		w_long_friction[i] = lon
 
@@ -842,6 +896,7 @@ func read_state(buf: StreamPeerBuffer) -> void:
 
 func copy_state_from(other: CarPhysics) -> void:
 	port = other.port
+	marsh = other.marsh
 	var buf := StreamPeerBuffer.new()
 	other.write_state(buf)
 	buf.seek(0)

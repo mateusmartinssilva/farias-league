@@ -3,10 +3,12 @@ extends SceneTree
 
 const Exhaust := preload("res://scripts/exhaust.gd")
 const CARS := [
+	"john_wick.glb", "buzz_rc.glb", "woody_rex.glb",
 	"BYD_dolphin_mini.glb", "bmw_m3_gtr.glb", "bob_esponja.glb", "c4.glb",
 	"corsa_wind.glb", "crash_kart.glb", "flintstones.glb", "fox.glb", "golf_gti.glb",
 	"maquina_misterio.glb", "mario_kart.glb", "mate.glb", "mazda_rx7.glb",
 	"octane.glb", "relampago_McQueen.glb", "toyota_supra.glb",
+	"cj_tronco.glb", "knuckles_kart.glb", "leon_banana.glb", "goku_nuvem.glb", "shrek_vespa.glb",
 ]
 # Centro da primeira ponteira nas coordenadas originais de cada malha.
 const SPORTS := {
@@ -48,6 +50,12 @@ func _run() -> void:
 			var body := skin.find_child("Corpo", true, false) as MeshInstance3D
 			height = (body.global_transform * body.mesh.get_aabb()).end.y + RL.CAR_SPAWN_REST_Z
 		_check(height >= .519 and height <= .821, file + " altura")
+		if file in ["knuckles_kart.glb", "cj_tronco.glb", "leon_banana.glb", "goku_nuvem.glb", "shrek_vespa.glb",
+				"buzz_rc.glb", "woody_rex.glb"]:
+			# Referência do kart com piloto. Não inclua bandeiras ou mastros de outros carros.
+			_check(absf(bounds.size.z - 1.205) < .01, file + " comprimento de kart")
+			_check(absf(bounds.size.x - .820) < .055, file + " largura de kart")
+			_check(absf(height - .707) < .10, file + " altura com piloto")
 		if file in SPORTS:
 			_check_sports(file, skin, bounds)
 		var other := SkinLoader.load_skin(file, Color.ORANGE)

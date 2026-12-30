@@ -1,28 +1,136 @@
-# Farias League 1.4.14
+# Farias League 1.4.23
 
-Jogo de futebol com carros, no estilo Rocket League, feito na Godot 4.8 para jogar em LAN com os amigos.
-Uso privado, sem distribuição pública.
+Futebol, combate, corrida com carros e luta entre pilotos na Godot 4.8. Jogue contra bots, no multiplayer local ou com os amigos na rede local. Uso privado, sem distribuição pública.
+
+## Brejo do Sol · Futebol
+
+Escolha **Futebol → Brejo do Sol**. O gramado tem faixas de barro espelhadas perto das laterais e das curvas. As rodas traseiras perdem mais aderência que as dianteiras, então alivie o volante antes da poça ou pule para passar por cima. O caminho central fica seco. Os respingos aparecem nas qualidades média e alta.
+
+## Rixa dos Pilotos · Luta em plataformas
+
+Escolha **Rixa dos Pilotos → Templo** para explorar os patamares, a caverna e a ilha inferior. As faixas douradas mostram onde se pode pisar. A **Doca nas Nuvens** tem quatro plataformas em uma área mais compacta. Todos compartilham a mesma câmera. Jogue contra até cinco bots, com dois a seis jogadores no mesmo PC ou com dois a quatro pela rede. Cada pessoa confirma seu piloto antes da contagem regressiva. Dá para repetir personagens.
+
+Cada piloto começa com três vidas. Acertar golpes aumenta o dano do rival e a distância que ele voa. Perde uma vida quem ultrapassar os limites. Vence o último piloto em jogo. Aos três minutos, vence quem tiver mais vidas. Em caso de empate, ganha quem tiver menos dano. Se os dois critérios empatarem, os finalistas disputam o desempate.
+
+| Ação | Teclado e mouse | Controle |
+|---|---|---|
+| Escolher e confirmar | A ou D e Enter, ou clique | Direcional e A ou Start |
+| Mover e mirar | WASD ou setas | Analógico ou direcional |
+| Pular duas vezes | Espaço | A |
+| Atravessar uma plataforma para baixo | Baixo + Espaço | Baixo + A |
+| Atacar ou usar arma | J ou clique esquerdo | X |
+| Especial do piloto | K ou clique direito | Y |
+| Recuperar altura | Cima + especial | Cima + Y |
+| Bloquear e esquivar | Shift, com direção para esquiva | LB, com direção para esquiva |
+| Pegar, arremessar ou agarrar | E | RB |
+| Pausa local ou menu da rede | Esc | Start |
+
+Buzz dispara um raio. Woody puxa o oponente com o laço. Shrek atinge quem está por perto com um pisão. John Wick avança com uma voadora. A primeira arma a aparecer é uma espada. Também há martelos, bombas e latas de boost. O painel mostra as vidas, o dano, os usos restantes ou o tempo do especial e a barra de defesa.
+
+Para jogar no Brejo ou na Rixa pela rede, todos precisam da versão 1.4.23 ou superior.
+
+## Buzz e Woody na garagem · 1.4.22
+
+Em **Garagem → Carro**, escolha **Buzz no RC** ou **Woody no Rex**. O Buzz segura o guidão e acompanha o movimento do carrinho. O Woody acena enquanto o Rex corre, acelera as passadas e recolhe as pernas no salto. Os dois têm propulsores com as cores do time e aceitam fogo ou fumaça. A troca é visual e mantém a mesma física dos outros veículos.
+
+## John Wick na garagem · 1.4.21
+
+Em **Garagem → Carro**, escolha **John Wick**. O cachorro acompanha a velocidade da corrida, estica as patas ao saltar e as recolhe no alto. No pulo duplo ele dá outro impulso. Na descida, prepara as patas para o pouso e flexiona o corpo ao tocar o chão. O piloto acompanha o salto e se inclina com o boost. Em **Propulsor**, escolha fogo ou fumaça para as duas saídas laterais. O modelo usa a mesma colisão dos demais carros.
+
+## Começar uma partida
+
+1. Escolha **Multiplayer local**, **Jogar contra bots** ou **Hospedar partida**.
+2. Selecione o modo. O painel mostra o objetivo, as regras e os comandos. Confira a prévia dos mapas disponíveis e escolha onde jogar.
+3. Entre com os controles na tela dividida, configure os bots ou espere os amigos no lobby da rede. Para trocar de modo ou mapa, volte à seleção antes de começar outra partida.
+
+Para participar de uma sala já criada, use **Entrar numa partida**. Para praticar sozinho, abra **Treino** e escolha a arena.
+
+## Corrida de Kart
+
+Escolha **Corrida de Kart**, abra **Pista e voltas**, escolha de **1 a 10 voltas** e selecione o circuito. O padrão é **3 voltas**. Na rede, quem hospeda faz a escolha para toda a sala. Cada piloto corre por conta própria. Após a chegada do vencedor, os demais têm até **30 segundos** para terminar.
+
+| Pista | Traçado |
+| --- | --- |
+| Circuito Líder | 541 m por volta, com 11 curvas. Guarde boost para as retas. |
+| Waluigi Stadium | 662 m por volta em pista de terra, com duas passagens elevadas. O carro segue a pista nas subidas e descidas, inclusive nos cruzamentos em dois níveis. |
+
+| Como jogar | Pilotos |
+| --- | --- |
+| Multiplayer local | 2 a 6 pessoas em tela dividida, sem bots |
+| Jogar contra bots | Escolha de 1 a 5 adversários, defina a dificuldade e selecione **Largar** |
+| Hospedar partida | 2 a 4 pessoas em rede, todas na versão 1.4.19 ou mais recente |
+
+O kart acompanha o chão, sem pular ou voar. A versão 1.4.19 reduziu a velocidade e suavizou a câmera nas mudanças de piso e nas derrapagens. **Areia e grama fora da pista reduzem a velocidade mesmo com boost**. Se sair do traçado, guie o carro de volta. Você mantém o controle e a câmera acompanha a manobra. Cruze a linha de chegada dentro da pista e no sentido da corrida para completar cada volta.
+
+Você larga com **65 de boost**. Solte o botão por **1,5 s** dentro da pista e o tanque recupera **4 pontos por segundo**, até o máximo de 100. O indicador ao lado do velocímetro mostra a espera e a recarga.
+
+### Caixas e itens
+
+Cada piloto pode pegar **4 caixas por volta**. As caixas são individuais. Se um adversário pegar uma, ela continua disponível para você. Passe pela caixa com o espaço de item livre para receber um item aleatório e até **8 pontos de boost**. Uma caixa que você já pegou só volta a valer na volta seguinte.
+
+- **Ativar** com **A** no controle, **botão direito do mouse** ou **F**. O contador abaixo do item mostra os **15 segundos** disponíveis para ativá-lo. Se já estiver segurando o botão ao pegar a caixa, solte e aperte de novo. O efeito dura até **10 segundos** após a ativação.
+- **Descartar** com **R** no teclado ou **↓ no direcional** do controle. O comando libera o espaço do item guardado ou encerra um efeito ativo. Bananas já soltas e bombas já disparadas continuam na pista.
+
+| Item | Como usar |
+| --- | --- |
+| Cogumelo gigante | O carro cresce até o triplo do tamanho, passa por bananas sem rodar e pode destruir carros menores ao encostar. |
+| Banana | Solte uma casca atrás do carro. Ela fica na pista por até 10 segundos ou até alguém passar por cima e derrapar. |
+| Bazuca | A ativação lança a primeira bomba. Aperte novamente após meio segundo para disparar a segunda. O item acaba no segundo disparo ou ao fim dos 10 segundos. |
+| Metralhadora | Segure o botão para atirar. Você pode soltar e voltar a apertar enquanto o contador estiver ativo. |
+
+Cada carro começa com 100 de vida. Se explodir, perde o item e volta à pista após 1,8 s com vida cheia e 1,8 s de proteção. No fim, selecione **Correr de novo** para repetir a corrida offline. Na rede, o anfitrião pode usar **Voltar ao lobby** para reunir os pilotos.
+
+## Música no lobby · 1.4.17
+
+A música do menu continua do mesmo ponto ao entrar no lobby, abrir a garagem ou voltar ao menu. Ela para quando a partida começa e volta ao retornar à sala. Para trocar a faixa ou desligá-la, use **Configurações → Áudio e vídeo → Música do menu**.
+
+## Multiplayer local em tela dividida
+
+Escolha o modo e o mapa em **Multiplayer local**. Use um controle por pessoa ou reserve uma vaga para teclado e mouse. A ordem de entrada define as telas de J1 a J6.
+
+1. Cada pessoa aperta **Start** no próprio controle para entrar. Para jogar com teclado e mouse, aperte **Espaço**. Também dá para clicar no dispositivo na tela.
+2. Use **← / →** para escolher o carro e **Y** no controle para trocar o propulsor. O botão **B** libera a vaga. Com o mouse, dá para editar o nome e as escolhas.
+3. Em **Futebol**, **Misto** e **Twisted Metal**, use **↑ / ↓** para trocar de lado. Deixe de 1 a 3 pessoas por time. Na corrida, bastam dois pilotos.
+4. Quando todos tiverem entrado, aperte **Start novamente** em um controle já registrado ou **Enter** no teclado.
+
+Durante a partida, segure **R3** (clique no analógico direito) ou o **botão do meio do mouse** para olhar para trás. Solte para voltar. No Misto e no Twisted Metal, **L3** dispara a metralhadora e **↑ no direcional** dispara a bazuca. No teclado, use **F** e **G**.
+
+Nos modos de arena, o placar e o replay de gol são compartilhados. A pessoa eliminada acompanha o adversário ao vivo na própria tela até reaparecer.
+
+**Start** ou **Esc** pausa a partida local. Se um controle cair durante a partida, reconecte ou aperte **A** em um controle livre e selecione **Continuar**. O teclado também pode assumir a vaga com **Espaço** se estiver livre.
+
+## Novidades da versão 1.4.15
+
+- Use **Garagem** dentro do lobby. A sala indica quem está escolhendo. O anfitrião só consegue iniciar ou embaralhar os times quando todos voltarem. **Pronto**, **Voltar ao lobby** e **Esc** salvam a escolha. Se alguém desconectar, a sala libera a vaga. Para acessar essa garagem, o anfitrião e o jogador precisam da versão 1.4.15 ou mais recente.
+- Em **Bola**, escolha **Clássica**, **Robô** ou **Trionda**. A escolha fica salva neste PC e muda apenas o que você vê. Todos disputam a mesma bola e as colisões continuam iguais.
+- A garagem ganhou **Knuckles Kart**, **CJ no Tronco**, **Leon na Banana**, **Goku na Nuvem** e **Shrek na Vespa**. O Bob Esponja agora dirige o Hambúrguer.
+- Para trocar ou desligar a música, abra **Configurações → Áudio e vídeo → Música do menu**. Você pode adicionar faixas MP3 ou OGG na pasta `musicas` ao lado do executável e reabrir as configurações. O novo som de gol usa o volume de efeitos.
+- A grama se dobra na passagem dos carros e volta ao lugar. A densidade das folhas acompanha a qualidade gráfica.
 
 ## Instalar e jogar
 
-A versão 1.4.14 inclui o Porto de Ferro, a câmera de morte e o retrovisor. Para jogar no Porto de Ferro, selecione **Twisted Metal**. Todos os participantes da sala precisam da versão 1.4.14 ou mais recente.
+Os dois instaladores incluem a **versão 1.4.23**. Se você já instalou uma versão compatível, abra **Verificar atualizações** com outro computador rodando a 1.4.23 na mesma rede.
+
+Para baixar o instalador no GitHub, abra o arquivo e use o botão de download. Se você clonou o projeto, instale o Git LFS e rode `git lfs pull` na raiz para obter os pacotes.
 
 | Sistema | Pacote | Instalação |
 | --- | --- | --- |
-| Windows x64 | [FariasLeague-1.4.14-Windows-x64.msi](instaladores/FariasLeague-1.4.14-Windows-x64.msi) | Baixe o arquivo pelo botão de download do GitHub, execute e abra Farias League pelo menu Iniciar. |
-| Ubuntu, Debian e Linux Mint amd64 | [farias-league_1.4.14_amd64.deb](instaladores/farias-league_1.4.14_amd64.deb) | Na pasta do download, rode `sudo apt install ./farias-league_1.4.14_amd64.deb` e abra Farias League no menu de aplicativos. |
+| Windows x64 | [FariasLeague-1.4.23-Windows-x64.msi](instaladores/FariasLeague-1.4.23-Windows-x64.msi) | Execute o instalador e abra Farias League pelo menu Iniciar. |
+| Ubuntu, Debian e Linux Mint amd64 | [farias-league_1.4.23_amd64.deb](instaladores/farias-league_1.4.23_amd64.deb) | Na pasta do download, rode `sudo apt install ./farias-league_1.4.23_amd64.deb` e abra Farias League no menu de aplicativos. |
 
 As [somas SHA-256](instaladores/SHA256SUMS) permitem conferir os arquivos baixados.
-Para jogar em rede, escolha **Hospedar partida** em um computador e **Entrar** nos demais.
+Para jogar em rede, escolha **Hospedar partida** em um computador e **Entrar numa partida** nos demais.
 
 ## Abrir o projeto na Godot
 
+Os modelos prontos estão em `assets/` e `skins/`. Os ZIPs originais do Templo, de Buzz, Woody, RC e Rex só são usados para recriar os modelos. Os scripts de conversão também aceitam esses arquivos na pasta local `tools/originais/`, que fica fora do Git.
+
 1. Abra a Godot 4.8. Na lista de projetos, clique em **Importar**, escolha o `project.godot` desta pasta e clique em **Importar e Editar** na primeira vez.
-2. Aperte **F5** e escolha **Jogar contra bots**, **Treino**, **Hospedar partida** ou **Entrar**.
+2. Aperte **F5** e escolha **Multiplayer local**, **Jogar contra bots**, **Treino**, **Hospedar partida** ou **Entrar numa partida**.
 
 ## Misto e Twisted Metal
 
-Escolha o modo em **Jogar contra bots** ou, ao hospedar uma sala, nas setas de **Modo** no lobby. Na rede, é preciso ter pelo menos um jogador de cada lado.
+Selecione **Misto** ou **Twisted Metal** e escolha uma arena. Na rede, é preciso ter pelo menos um jogador de cada lado.
 
 | Modo | Como vencer | Versão mínima na sala |
 | --- | --- | --- |
@@ -36,19 +144,19 @@ Nos dois modos, os disparos seguem a frente do carro. As setas amarelas indicam 
 | Arma | Teclado | Controle | Efeito |
 | --- | --- | --- | --- |
 | Metralhadora | Segure F | Segure L3 | 8 de dano por acerto, até 10 tiros por segundo |
-| Bazuca | G | R3 | A bombinha causa até 60 de dano em área. Recarga de 5 segundos |
+| Bazuca | G | Direcional ↑ | A bombinha causa até 60 de dano em área. Recarga de 5 segundos |
 
 Cada carro tem 100 de vida. Quando a vida acaba, o carro reaparece após 3 segundos com a vida cheia e 1,5 segundo de proteção.
 
 ## Bots e replay
 
-- A **câmera de morte** mostra o ataque que destruiu seu carro, com o nome do adversário e o impacto em câmera lenta. Pressione **F** ou **L3** para voltar à visão ao vivo. Se já estiver atirando, solte e aperte de novo. A partida continua e seu carro retorna após os mesmos três segundos. O replay de gol tem prioridade.
-- **Jogar contra bots**: partida de 5 minutos offline, 1x1, 2x2 ou 3x3, com bots parceiros e adversários. Fácil: sem boost e mais lento. Médio: boost, flip no kickoff, pula em bola alta. Difícil: também dá flip no chute.
+- Nas arenas, em treino, contra bots ou em rede, a **câmera de morte** mostra o ataque que destruiu seu carro, com o nome do adversário e o impacto em câmera lenta. Pressione **F** ou **L3** para voltar à visão ao vivo. Se já estiver atirando, solte e aperte de novo. A partida continua e seu carro retorna após os mesmos três segundos. O replay de gol tem prioridade.
+- Em **Jogar contra bots**, as partidas de arena duram 5 minutos e aceitam 1x1, 2x2 ou 3x3. No futebol, os bots do nível Fácil andam mais devagar e não usam boost. No Médio, usam boost, dão flip na saída e pulam em bolas altas. No Difícil, também dão flip no chute.
 - No gol, a explosão empurra os carros perto da bola para longe e para cima (força em `RL.GOAL_BLAST_*` em rl_const.gd).
 - Depois de cada gol aparece o **replay** (câmera lenta no chute). O **botão direito do mouse** (ou A no controle) vota para pular: o replay é pulado para todos quando mais da metade dos jogadores vota (2 de 2, 2 de 3, 3 de 4). No offline um clique basta. Durante o replay o telão da arena volta ao placar de antes do gol; o placar no topo da tela não muda.
 - Teste automático dos bots: `godot --headless --path . --script res://tools/tests/bot_test.gd`
 
-## Pontuação e placar
+## Pontuação e placar das arenas
 
 - Gol 100, assistência 25 (toque de um parceiro até 5 s antes), chute a gol 25, defesa 50, grande defesa 100 (bola entraria em menos de 0,45 s), demolição de adversário 10. Regras em `scripts/match_sim.gd` (`POINTS`).
 - **TAB** (ou Back no controle) mostra o placar durante a partida. No fim aparece a tela de encerramento com o MVP e os botões Jogar de novo / Sair para o menu.
@@ -61,19 +169,19 @@ Cada carro tem 100 de vida. Quando a vida acaba, o carro reaparece após 3 segun
 - O gol é do jogador, não do time, e continua com ele enquanto está de fora. Ganha o primeiro a fazer 5. Não tem tempo limite.
 - Gol contra vale para o adversário, e quem tomou sai do mesmo jeito.
 - Quem está de fora vê a partida pela câmera de um dos dois; o **botão direito** (ou A) troca de carro.
-- O host escolhe no **lobby**, nas setas ao lado de "MODO". Só libera com exatamente 3 jogadores.
+- Em **Hospedar partida**, escolha **Quem toma gol sai** e depois o mapa. A sala pode ser criada antes de todos entrarem. A partida exige exatamente 3 jogadores.
 - Se alguém sair no meio, os outros dois continuam no 1x1, sem troca.
 - Regras em `scripts/match_sim.gd` (`winner_stays`, `STAYS_GOALS`). Teste: `godot --headless --path . --script res://tools/tests/winner_stays_test.gd`
 
 ## Mapas
 
 - **Porto de Ferro** é exclusivo do **Twisted Metal**. O pátio de 116 × 144 m não tem bola nem goleiras. Use as 12 pilhas de contêineres como cobertura contra tiros e explosões. São 10 boosts grandes e 44 pequenos. No radar, as barras cinza indicam os obstáculos e os pontos amarelos mostram os boosts grandes disponíveis.
-- Escolha **Twisted Metal → Porto de Ferro** ao jogar contra bots ou nas setas do lobby. Na rede, todos precisam da versão **1.4.14** ou mais recente para jogar no porto. Ao voltar para o treino ou um modo com bola, o jogo recupera a última arena com gols.
+- Escolha **Twisted Metal → Porto de Ferro** antes de abrir a sala ou configurar a partida. Na rede, todos precisam da versão **1.4.14** ou mais recente para jogar no porto. Ao voltar para o treino ou um modo com bola, o jogo recupera a última arena com gols.
 - **Distrito 13** é uma arena urbana ao anoitecer. Tem asfalto molhado, faixas de trânsito, viaduto, posto e prédios em chamas. No Misto e no Futebol, os gols ficam nas entradas das garagens. No Twisted Metal, elas servem de abrigo.
 - A trilha instrumental **Contramão** e os sons da cidade tocam durante as partidas no Distrito 13 e no Porto de Ferro. Em **Configurações → Áudio e vídeo → Música**, ajuste só a trilha. Em zero, você ainda ouve o motor, o combate e o ambiente.
-- **Farias Arena** é o estádio coberto e **Champions Field** fica a céu aberto. Esses dois mapas e o Distrito 13 usam as mesmas dimensões, colisões e posições de boost.
+- **Farias Arena** tem sol de dia e grama cortada em faixas. **Champions Field** tem luz de fim de tarde e gramado em anéis. Os dois estádios têm arquibancadas com setores de cada time. Esses dois mapas e o Distrito 13 usam as mesmas dimensões, colisões e posições de boost.
 - As paredes são de vidro limpo e o teto não tem grade. Anéis de luz aparecem na parede ou no teto quando a bola ou o seu carro chegam perto e fecham no ponto de contato.
-- Em rede, o anfitrião escolhe o mapa nas setas do lobby e todos veem a troca na hora. Contra bots, a escolha de um mapa com gols vale também para o treino.
+- O **Circuito Líder** e o **Waluigi Stadium** são exclusivos da **Corrida de Kart**. O treino continua nas arenas com gols.
 - Para ver e ouvir o Distrito 13 em rede, cada jogador precisa da versão 1.4.12 ou mais recente. Versões anteriores mostram a Farias Arena.
 - O Champions Field é feito de "Champions Field - Rocket League Stadium", de Prabhu Ram (https://sketchfab.com/virtualmakes), licença CC-BY-4.0, com o campo trocado pelo do jogo, cores novas e só as partes que dá para ver de dentro da arena.
 - `scripts/port_layout.gd` define limites, obstáculos, largadas e boosts do porto. Os testes `port_test.gd` e `port_bot_test.gd` ficam em `tools/tests`.
@@ -85,15 +193,17 @@ Cada carro tem 100 de vida. Quando a vida acaba, o carro reaparece após 3 segun
 |---|---|---|
 | Acelerar / ré | RT / LT | W / S |
 | Direção | Analógico esquerdo | A / D |
-| Pulo | A | Botão direito do mouse |
+| Pulo nas arenas | A | Botão direito do mouse |
+| Ativar item ou disparar no kart | A | Botão direito do mouse ou F |
+| Descartar item no kart | Direcional ↓ | R |
 | Boost | B | Botão esquerdo do mouse |
-| Powerslide / air roll | X | Shift esquerdo |
+| Drift / rotação no ar nas arenas | X | Shift esquerdo |
 | Air roll esq. / dir. | LB / RB | Q / E |
 | Ball cam | Y | Espaço |
 | Olhar em volta | Analógico direito | Mouse |
-| Retrovisor | – | Segure o botão do meio do mouse e solte para voltar |
+| Retrovisor | Segure R3 | Segure o botão do meio do mouse e solte para voltar |
 | Pular a câmera de morte | L3 | F |
-| Novo kickoff (treino) / jogar de novo no fim | View | R |
+| Novo kickoff (treino) / jogar de novo nas arenas | View | R |
 | Mostrar a hitbox | – | F1 |
 | Física, FPS, resolução 3D, tempo de GPU e intervalos da rede | – | F3 |
 | Menu de pausa (soltar o mouse) | Start | Esc |
@@ -129,7 +239,7 @@ escala = 1.0    ; tamanho extra
 altura = 0      ; sobe/desce em uu
 ```
 
-Na garagem também se escolhe o **propulsor**: fogo ou fumaça. Os dois saem só das laterais, atrás das rodas de trás, e todos na partida veem a escolha de cada um.
+Na garagem, escolha **Fogo** ou **Fumaça** em **Propulsor**. Os efeitos saem dos pontos de cada modelo e ficam visíveis para os demais jogadores.
 
 Cada jogador escolhe a própria skin na garagem ou no lobby. Os amigos precisam ter o mesmo `.glb` na pasta deles
 para ver a sua skin; quem não tiver vê um Octane.
@@ -147,7 +257,7 @@ com Esc. A física é igual para todos. A primeira execução começa em Baixa c
 
 - **Baixa** usa até 70% da resolução em cada eixo, sem sombras ou brilho. Mantém o carro local detalhado e simplifica os distantes.
 - **Média** usa até 90% por eixo, suavização FXAA, sombras mais leves e 70% da torcida.
-- **Alta** mantém a resolução nativa, a torcida completa, o vidro e os feixes de luz. Usa FXAA para suavizar as
+- **Alta** mantém a resolução nativa, a torcida completa, o vidro e a grama mais densa. Usa FXAA para suavizar as
   bordas e concentra as sombras em uma área mais próxima. Detalhes distantes podem ficar um pouco menos definidos.
 
 **Reduzir gráficos automaticamente se a partida ficar lenta** vem ligado. Cada PC mede os próprios quadros em
@@ -208,17 +318,18 @@ Mudanças na base do jogo (`project.godot`, `scripts/boot.gd` ou versão da Godo
 4. Abra `build\FariasLeague\FariasLeague.exe` para oferecer a versão na rede. Mantenha `FariasLeague.pck`, `atualizacao.json`
    e `skins` junto do executável.
 5. Para criar o MSI no Windows, rode `python tools/export/build_windows_msi.py` com CPython 3.12 x64.
-6. Para gerar o DEB com a mesma base da Godot, use `python tools/export/export_linux.py --base instaladores/farias-league_1.4.14_amd64.deb` com Python 3.10+ e `cryptography`.
+6. Para gerar o DEB com a mesma base da Godot, use `python tools/export/export_linux.py --base instaladores/farias-league_1.4.23_amd64.deb` com Python 3.10+ e `cryptography`.
 
 No Linux o jogo é o mesmo `.pck`, com o nome do executável (`farias-league.x86_64` e `farias-league.pck`), mais o mesmo `atualizacao.json`.
 
 ## Como hospedar uma partida (LAN)
 
-1. Quem hospeda: no menu, **Hospedar partida**. O lobby mostra o seu IP (ex.: 192.168.1.5).
-2. Na primeira vez o Windows pergunta sobre o firewall: marque **Redes privadas** e clique em **Permitir acesso**.
-3. Os amigos: no menu a partida aparece sozinha na lista (clique duas vezes). Se não aparecer, digitem o IP do host e cliquem em **Entrar**.
-4. No lobby cada um escolhe o time (até 2 por time) e a skin. O host pode clicar em **Embaralhar times** para sortear os times (todos veem a tela "Embaralhando" e o mesmo resultado) e depois clica em **Iniciar partida**.
-5. No jogo, Esc abre o menu. O host pode **Voltar todos ao lobby**; quando a partida acaba o host aperta R para jogar de novo.
+1. Escolha **Hospedar partida**, selecione o modo e depois o mapa. Na corrida, ajuste o número de voltas antes de selecionar a pista. O lobby abre com essas escolhas fixas e mostra o IP do anfitrião.
+2. Se o Windows pedir acesso ao firewall, permita a comunicação na rede privada em que vocês estão jogando.
+3. Os amigos entram com um clique duplo na sala da lista. Se ela não aparecer, podem digitar o IP do anfitrião e clicar em **Entrar**.
+4. Cada pessoa escolhe o carro. Nos modos por equipe, cada lado aceita até dois jogadores e o anfitrião pode usar **Embaralhar times**. Na corrida, a lista mostra os pilotos e seus carros.
+5. Quando todos voltarem da garagem, o anfitrião seleciona **Iniciar partida** ou **Iniciar corrida**. Na corrida, todos precisam ter a versão 1.4.19 ou mais recente.
+6. **Esc** abre o menu durante a partida em rede sem interromper os outros jogadores. O anfitrião pode usar **Voltar todos ao lobby**.
 
 Portas usadas: UDP 7777 (jogo), UDP 7778 (descoberta automática) e UDP e TCP 7779 (atualização pela rede). Todos precisam estar na mesma rede.
 
@@ -226,6 +337,7 @@ Portas usadas: UDP 7777 (jogo), UDP 7778 (descoberta automática) e UDP e TCP 77
 
 - Constantes de física: `scripts/rl_const.gd` (valores do RocketSim em uu nos comentários, convertidos para metros).
 - Física do carro: `scripts/car_physics.gd`. Forma da arena para a física: `scripts/arena_sdf.gd`.
+- Corrida de Kart em `scripts/kart_game.gd`, com regras em `scripts/kart_race.gd`, pista em `scripts/kart_track.gd` e painel de cada piloto em `scripts/kart_hud.gd`.
 - A arena é gerada por `tools/blender/make_arena.py` com as mesmas medidas da física.
 - Rede: `scripts/net.gd` (autoload Net, lobby e tráfego) e `scripts/game.gd` (host autoritativo, predição do próprio carro, interpolação dos outros).
 - Atualização pela rede: `scripts/boot.gd` (autoload Boot, carrega a versão baixada), `scripts/updater.gd` (autoload Updater, servidor e download) e `tools/export/sign_update.gd` (assinatura). Teste no jogo exportado: `FariasLeague.exe -- --updatetest <ip>`.
