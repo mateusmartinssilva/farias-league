@@ -63,7 +63,7 @@ func _ready() -> void:
 	else:
 		_setup_online()
 		# Os karts usam a mesma fila de comandos do futebol. A reconciliação
-		# de pista usa somente o plano XZ, sem predição de bola.
+		# de pista inclui o salto, sem predição de bola.
 		for i in car_nodes.size():
 			car_nodes[i].physics = race.cars[i]
 		if Net.is_host():
@@ -212,6 +212,11 @@ func _sync_visuals() -> void:
 		var bank := race.track.height_at(p + right*.32, at) - race.track.height_at(p - right*.32, at)
 		var limit := .79 if race.track.stadium else .13
 		var tilt := Vector3(clampf(atan(rise/.9), -limit, limit), 0, clampf(atan(bank/.64), -limit, limit))
+		var car := race.cars[i]
+		if car.has_jumped:
+			# Alivie a inclinação da pista e acompanhe a subida e a descida do salto.
+			tilt *= 1.0 - .7 * car.kart_height / CarPhysics.KART_JUMP_HEIGHT
+			tilt.x += car.vel.y * .018
 		_smooth[i] = _smooth[i].lerp(tilt, .16)
 		node.basis = node.basis * Basis.from_euler(_smooth[i]).scaled(Vector3.ONE * factor)
 		node.position.y += (factor - 1.0) * RL.CAR_SPAWN_REST_Z
@@ -325,6 +330,8 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not split and not scoreboard.final_mode and event.is_action_pressed("pause"):
 		_set_paused(not paused)
+	elif not split and not paused and not scoreboard.final_mode:
+		camera.handle_local_input(event)
 
 
 func _play_again() -> void:

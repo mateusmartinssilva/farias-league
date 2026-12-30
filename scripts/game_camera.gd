@@ -10,6 +10,9 @@ const CAR_RADIUS := 0.95   # inclui o deslocamento da hitbox em relação à ori
 const STICK_YAW_RATE := TAU / 2.5   # uma volta por segundo com o giro padrão e o eixo no máximo
 const BLUE_GOAL := 1 << 1
 const ORANGE_GOAL := 1 << 2
+# Deslocamento em metros (distância, altura) sobre a câmera configurada.
+# Cada piloto alterna entre as vistas padrão, alta e próxima.
+const KART_VIEWS := [Vector2.ZERO, Vector2(.8, 1.3), Vector2(-.6, -.38)]
 
 var target: Car
 var ball: Node3D
@@ -17,6 +20,8 @@ var device := GameInput.ANY_DEVICE
 var ball_cam := true
 var rear_allowed := true
 var kart := false
+var _kart_view := 0
+var _kart_offset := Vector2.ZERO
 var _kart_size := 1.0
 var _kart_y := 0.0
 var _kart_speed := 0.0
@@ -71,13 +76,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		ball_cam = not ball_cam
 
 
-## Os SubViewports locais não recebem eventos. A raiz da partida repassa o evento
-## para cada câmera, que só alterna a visão se ele veio do seu jogador.
+## A raiz da partida repassa os eventos do kart e das telas divididas.
 func handle_local_input(event: InputEvent) -> void:
-	if ball == null or not event.is_action_pressed("ball_cam"):
+	if device != GameInput.ANY_DEVICE and not (
+			(device == GameInput.KEYBOARD and event is InputEventKey)
+			or (device >= 0 and event is InputEventJoypadButton and event.device == device)):
 		return
-	if (device == GameInput.KEYBOARD and event is InputEventKey) \
-			or (device >= 0 and event is InputEventJoypadButton and event.device == device):
+	if kart:
+		if event.is_action_pressed("kart_camera"):
+			_kart_view = (_kart_view + 1) % KART_VIEWS.size()
+	elif ball != null and event.is_action_pressed("ball_cam"):
 		ball_cam = not ball_cam
 
 
@@ -251,10 +259,12 @@ func _follow_kart(delta: float) -> void:
 	var fwd := Vector3(-t.basis.z.x, 0.0, -t.basis.z.z).normalized()
 	var up := Vector3.UP
 	var rear := rear_allowed and GameInput.rear_pressed(device)
-	var speed := target.physics.vel.length()
+	# O impulso vertical do salto não altera o rumo nem o recuo.
+	var planar := target.physics.vel.slide(up)
+	var speed := planar.length()
 	var heading := fwd
 	if speed > 1.0:
-		var velocity := target.physics.vel.normalized()
+		var velocity := planar / speed
 		var blend := smoothstep(1.0, 5.0, speed) * smoothstep(0.0, .65, fwd.dot(velocity))
 		heading = fwd.lerp(velocity, .28 * blend).normalized()
 	if kart_slipping and _initialized:
@@ -280,17 +290,21 @@ func _follow_kart(delta: float) -> void:
 	else:
 		_update_orbit(delta)
 		dir = _dir.rotated(up, _look_yaw)
-	var dist := maxf(2.15, Settings.cam_distance * RL.UU) + .32 + .018 * _kart_speed
-	var height := maxf(.85, Settings.cam_height * RL.UU) + .38
+	_kart_offset = _kart_offset.lerp(KART_VIEWS[_kart_view], 1.0 - exp(-delta * 9.0))
+	var dist := maxf(2.15, Settings.cam_distance * RL.UU) + .32 + .018 * _kart_speed + _kart_offset.x
+	var height := maxf(.85, Settings.cam_height * RL.UU) + .38 + _kart_offset.y
 	var pitch := 0.0 if rear else _look_pitch
 	var eye := focus - dir * dist * factor + up * maxf(.5, height - pitch * 1.7) * factor
 	# Nos viadutos a câmera segue o perfil da pista do piloto, inclusive no retrovisor.
 	if kart_track:
 		var ahead := Vector2(t.origin.x + dir.x * 2.65, t.origin.z + dir.z * 2.65)
-		var climb: float = kart_track.height_at(ahead, kart_progress) + RL.CAR_SPAWN_REST_Z - t.origin.y
+		var ground: float = kart_track.height_at(Vector2(t.origin.x, t.origin.z), kart_progress)
+		var climb: float = kart_track.height_at(ahead, kart_progress) - ground
 		_kart_climb = lerpf(_kart_climb, clampf(climb, -.85, .85), 1.0 - exp(-delta * 8.0))
-		var floor_y: float = kart_track.height_at(Vector2(eye.x, eye.z), kart_progress)
-		eye.y = maxf(floor_y + .88, eye.y - _kart_climb * .34)
+		var at := Vector2(eye.x, eye.z)
+		var floor_y: float = kart_track.height_at(at, kart_progress)
+		var ceiling: float = kart_track.camera_ceiling(at, kart_progress)
+		eye.y = maxf(floor_y + .88, minf(eye.y - _kart_climb * .34, ceiling))
 		focus.y += _kart_climb * .56
 	if _shake > 0:
 		eye += Vector3(randf_range(-1,1), randf_range(-1,1), 0) * _shake * .15

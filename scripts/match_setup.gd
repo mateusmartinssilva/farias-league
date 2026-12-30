@@ -85,7 +85,7 @@ const GUIDES := {
 		["Objetivo", "Escolha de 1 a 10 voltas e cruze a linha de chegada em primeiro. A areia e a grama freiam o carro. Solte o boost por 1,5 s na pista para recarregar."],
 		["Caixas", "Cada piloto tem 4 caixas por volta. Com o espaço livre, pegue um item e ganhe 8 de boost. Ative em até 15 s. O efeito dura até 10 s."],
 		["Itens", "Use o cogumelo para esmagar rivais e a banana para fazê-los rodar. Segure o botão para atirar com a metralhadora. A bazuca dá até 2 disparos."],
-		"Usar item   Botão direito, F / A       Descartar   R / Direcional ↓       Drift   Shift / X",
+		"Pular   Espaço / RB     Câmera   V / Y     Item   Clique direito, F / A     Descartar   R / ↓",
 	],
 }
 const TRAINING := [

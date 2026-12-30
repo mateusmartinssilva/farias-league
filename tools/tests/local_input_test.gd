@@ -25,6 +25,7 @@ func _run() -> void:
 	_check(keyboard == -1 and controls.ANY_DEVICE == -2, "IDs reservados")
 	_driving()
 	_weapons()
+	_kart()
 	_discard()
 	_cameras()
 	print("local_input_test: ", checks - failed, "/", checks)
@@ -130,6 +131,31 @@ func _weapons() -> void:
 	_key(KEY_F, false)
 	_key(KEY_G, false)
 	_mouse(MOUSE_BUTTON_MIDDLE, false)
+
+
+func _kart() -> void:
+	_key(KEY_SPACE, true)
+	for device in [keyboard, controls.ANY_DEVICE]:
+		var c: CarControls = controls.read_controls(true, device, true).quantized()
+		_check(c.jump and not c.gun and not c.bazooka, "Espaço só pula no kart")
+	_check(not controls.read_controls(true, keyboard).jump and not controls.read_controls(true, 0, true).jump, "sem pulo no futebol ou em outro dispositivo")
+	_key(KEY_SPACE, false)
+	_mouse(MOUSE_BUTTON_RIGHT, true)
+	for device in [keyboard, controls.ANY_DEVICE]:
+		var c: CarControls = controls.read_controls(true, device, true).quantized()
+		_check(c.gun and not c.jump, "clique direito só ativa o item")
+	_mouse(MOUSE_BUTTON_RIGHT, false)
+	_key(KEY_F, true)
+	_check(controls.read_controls(true, keyboard, true).gun, "F mantém a ativação do item")
+	_key(KEY_F, false)
+	_button(3, JOY_BUTTON_A, true)
+	var pad: CarControls = controls.read_controls(true, 3, true)
+	_check(pad.gun and not pad.jump, "A continua usando o item")
+	_button(3, JOY_BUTTON_A, false)
+	_button(3, JOY_BUTTON_RIGHT_SHOULDER, true)
+	pad = controls.read_controls(true, 3, true)
+	_check(pad.jump and not pad.gun and not controls.read_controls(true, keyboard, true).jump, "RB só pula no kart do controle")
+	_button(3, JOY_BUTTON_RIGHT_SHOULDER, false)
 
 
 func _discard() -> void:

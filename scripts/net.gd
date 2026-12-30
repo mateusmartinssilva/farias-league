@@ -28,7 +28,7 @@ enum Mode { OFFLINE, HOST, CLIENT }
 enum Rules { TEAMS, WINNER_STAYS, MIXED, TWISTED_METAL, KART, BRAWL }
 const RULES_NAMES := ["Times", "Quem toma gol sai", "Misto", "Twisted Metal", "Corrida de Kart", "Rixa dos Pilotos"]
 const ARENA_VERSION := "1.4.23"
-const KART_VERSION := "1.4.19"
+const KART_VERSION := "1.4.24"
 const DEFAULT_KART_LAPS := 3
 const MAX_KART_LAPS := 10
 const STAYS_PLAYERS := 3

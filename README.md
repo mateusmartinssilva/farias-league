@@ -1,4 +1,4 @@
-# Farias League 1.4.23
+# Farias League 1.4.24
 
 Futebol, combate, corrida com carros e luta entre pilotos na Godot 4.8. Jogue contra bots, no multiplayer local ou com os amigos na rede local. Uso privado, sem distribuição pública.
 
@@ -52,15 +52,19 @@ Escolha **Corrida de Kart**, abra **Pista e voltas**, escolha de **1 a 10 voltas
 | Pista | Traçado |
 | --- | --- |
 | Circuito Líder | 541 m por volta, com 11 curvas. Guarde boost para as retas. |
-| Waluigi Stadium | 662 m por volta em pista de terra, com duas passagens elevadas. O carro segue a pista nas subidas e descidas, inclusive nos cruzamentos em dois níveis. |
+| Waluigi Stadium | 662 m por volta em pista de terra, com duas passagens elevadas. A versão 1.4.24 corrige as colisões nas bordas das curvas para reduzir as travadas do kart. |
 
 | Como jogar | Pilotos |
 | --- | --- |
 | Multiplayer local | 2 a 6 pessoas em tela dividida, sem bots |
 | Jogar contra bots | Escolha de 1 a 5 adversários, defina a dificuldade e selecione **Largar** |
-| Hospedar partida | 2 a 4 pessoas em rede, todas na versão 1.4.19 ou mais recente |
+| Hospedar partida | 2 a 4 pessoas em rede, todas na versão 1.4.24 ou mais recente |
 
-O kart acompanha o chão, sem pular ou voar. A versão 1.4.19 reduziu a velocidade e suavizou a câmera nas mudanças de piso e nas derrapagens. **Areia e grama fora da pista reduzem a velocidade mesmo com boost**. Se sair do traçado, guie o carro de volta. Você mantém o controle e a câmera acompanha a manobra. Cruze a linha de chegada dentro da pista e no sentido da corrida para completar cada volta.
+Pressione **Espaço** no teclado ou **RB** no controle para pular por cima de cascas de banana. Para pular de novo, solte o botão e aperte outra vez depois de pousar.
+
+Use **V** no teclado ou **Y** no controle para alternar entre as câmeras **padrão**, **alta** e **próxima**.
+
+**Areia e grama fora da pista reduzem a velocidade mesmo com boost**. Se sair do traçado, guie o carro de volta. Cruze a linha de chegada dentro da pista e no sentido da corrida para completar cada volta.
 
 Você larga com **65 de boost**. Solte o botão por **1,5 s** dentro da pista e o tanque recupera **4 pontos por segundo**, até o máximo de 100. O indicador ao lado do velocímetro mostra a espera e a recarga.
 
@@ -74,7 +78,7 @@ Cada piloto pode pegar **4 caixas por volta**. As caixas são individuais. Se um
 | Item | Como usar |
 | --- | --- |
 | Cogumelo gigante | O carro cresce até o triplo do tamanho, passa por bananas sem rodar e pode destruir carros menores ao encostar. |
-| Banana | Solte uma casca atrás do carro. Ela fica na pista por até 10 segundos ou até alguém passar por cima e derrapar. |
+| Banana | Solte uma casca atrás do carro. Ela fica na pista por até 10 segundos ou até um kart tocar nela e derrapar. |
 | Bazuca | A ativação lança a primeira bomba. Aperte novamente após meio segundo para disparar a segunda. O item acaba no segundo disparo ou ao fim dos 10 segundos. |
 | Metralhadora | Segure o botão para atirar. Você pode soltar e voltar a apertar enquanto o contador estiver ativo. |
 
@@ -109,14 +113,14 @@ Nos modos de arena, o placar e o replay de gol são compartilhados. A pessoa eli
 
 ## Instalar e jogar
 
-Os dois instaladores incluem a **versão 1.4.23**. Se você já instalou uma versão compatível, abra **Verificar atualizações** com outro computador rodando a 1.4.23 na mesma rede.
+Os dois instaladores incluem a **versão 1.4.24**. Se você já instalou uma versão compatível, abra **Verificar atualizações** com outro computador rodando a 1.4.24 na mesma rede.
 
 Para baixar o instalador no GitHub, abra o arquivo e use o botão de download. Se você clonou o projeto, instale o Git LFS e rode `git lfs pull` na raiz para obter os pacotes.
 
 | Sistema | Pacote | Instalação |
 | --- | --- | --- |
-| Windows x64 | [FariasLeague-1.4.23-Windows-x64.msi](instaladores/FariasLeague-1.4.23-Windows-x64.msi) | Execute o instalador e abra Farias League pelo menu Iniciar. |
-| Ubuntu, Debian e Linux Mint amd64 | [farias-league_1.4.23_amd64.deb](instaladores/farias-league_1.4.23_amd64.deb) | Na pasta do download, rode `sudo apt install ./farias-league_1.4.23_amd64.deb` e abra Farias League no menu de aplicativos. |
+| Windows x64 | [FariasLeague-1.4.24-Windows-x64.msi](instaladores/FariasLeague-1.4.24-Windows-x64.msi) | Execute o instalador e abra Farias League pelo menu Iniciar. |
+| Ubuntu, Debian e Linux Mint amd64 | [farias-league_1.4.24_amd64.deb](instaladores/farias-league_1.4.24_amd64.deb) | Na pasta do download, rode `sudo apt install ./farias-league_1.4.24_amd64.deb` e abra Farias League no menu de aplicativos. |
 
 As [somas SHA-256](instaladores/SHA256SUMS) permitem conferir os arquivos baixados.
 Para jogar em rede, escolha **Hospedar partida** em um computador e **Entrar numa partida** nos demais.
@@ -194,12 +198,14 @@ Cada carro tem 100 de vida. Quando a vida acaba, o carro reaparece após 3 segun
 | Acelerar / ré | RT / LT | W / S |
 | Direção | Analógico esquerdo | A / D |
 | Pulo nas arenas | A | Botão direito do mouse |
+| Pular no kart | RB | Espaço |
+| Trocar a câmera no kart | Y | V |
 | Ativar item ou disparar no kart | A | Botão direito do mouse ou F |
 | Descartar item no kart | Direcional ↓ | R |
 | Boost | B | Botão esquerdo do mouse |
 | Drift / rotação no ar nas arenas | X | Shift esquerdo |
-| Air roll esq. / dir. | LB / RB | Q / E |
-| Ball cam | Y | Espaço |
+| Air roll esq. / dir. nas arenas | LB / RB | Q / E |
+| Ball cam nas arenas | Y | Espaço |
 | Olhar em volta | Analógico direito | Mouse |
 | Retrovisor | Segure R3 | Segure o botão do meio do mouse e solte para voltar |
 | Pular a câmera de morte | L3 | F |
@@ -318,7 +324,7 @@ Mudanças na base do jogo (`project.godot`, `scripts/boot.gd` ou versão da Godo
 4. Abra `build\FariasLeague\FariasLeague.exe` para oferecer a versão na rede. Mantenha `FariasLeague.pck`, `atualizacao.json`
    e `skins` junto do executável.
 5. Para criar o MSI no Windows, rode `python tools/export/build_windows_msi.py` com CPython 3.12 x64.
-6. Para gerar o DEB com a mesma base da Godot, use `python tools/export/export_linux.py --base instaladores/farias-league_1.4.23_amd64.deb` com Python 3.10+ e `cryptography`.
+6. Para gerar o DEB com a mesma base da Godot, use `python tools/export/export_linux.py --base instaladores/farias-league_1.4.24_amd64.deb` com Python 3.10+ e `cryptography`.
 
 No Linux o jogo é o mesmo `.pck`, com o nome do executável (`farias-league.x86_64` e `farias-league.pck`), mais o mesmo `atualizacao.json`.
 
@@ -328,7 +334,7 @@ No Linux o jogo é o mesmo `.pck`, com o nome do executável (`farias-league.x86
 2. Se o Windows pedir acesso ao firewall, permita a comunicação na rede privada em que vocês estão jogando.
 3. Os amigos entram com um clique duplo na sala da lista. Se ela não aparecer, podem digitar o IP do anfitrião e clicar em **Entrar**.
 4. Cada pessoa escolhe o carro. Nos modos por equipe, cada lado aceita até dois jogadores e o anfitrião pode usar **Embaralhar times**. Na corrida, a lista mostra os pilotos e seus carros.
-5. Quando todos voltarem da garagem, o anfitrião seleciona **Iniciar partida** ou **Iniciar corrida**. Na corrida, todos precisam ter a versão 1.4.19 ou mais recente.
+5. Quando todos voltarem da garagem, o anfitrião seleciona **Iniciar partida** ou **Iniciar corrida**. Na corrida, todos precisam ter a versão 1.4.24 ou mais recente.
 6. **Esc** abre o menu durante a partida em rede sem interromper os outros jogadores. O anfitrião pode usar **Voltar todos ao lobby**.
 
 Portas usadas: UDP 7777 (jogo), UDP 7778 (descoberta automática) e UDP e TCP 7779 (atualização pela rede). Todos precisam estar na mesma rede.

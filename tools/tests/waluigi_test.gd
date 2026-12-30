@@ -42,6 +42,8 @@ func _run() -> void:
 			last = y
 	for crossing in [[Vector2(20.31,-32.4),60.0,188.0],[Vector2(.06,52.65),470.,621.]]:
 		_crossing(crossing[0], crossing[1], crossing[2])
+		for level in [crossing[1], crossing[2]]:
+			_jump_across(level)
 	race.restart_match()
 	for tick in 150*120:
 		var commands := []
@@ -56,6 +58,29 @@ func _run() -> void:
 		check(s.finish > 0 and s.laps == 1, "bot " + str(i))
 	print("waluigi_test: ", checks-bad, "/", checks)
 	quit(1 if bad else 0)
+
+
+func _jump_across(at: float) -> void:
+	race.restart_match()
+	var car = race.cars[0]
+	var t = race.track
+	var start := at - 3.0
+	var dir: Vector2 = t.tangent(start)
+	race.slots[0].s = start
+	car.pos = race._floor_pos(t.point(start), start) + Vector3.UP * RL.CAR_SPAWN_REST_Z
+	car.basis = Basis.looking_at(Vector3(dir.x, 0, dir.y))
+	car.vel = car.forward() * 10.
+	var c := CarControls.new()
+	c.throttle = 1
+	c.jump = true
+	for k in 78:
+		race.drive(0, c, RL.DT)
+		var floor_y: float = t.height_at(race.xz(car.pos), at)
+		var height: float = car.pos.y - floor_y - RL.CAR_SPAWN_REST_Z
+		check(absf(height - car.kart_height) < .001, "pulo sem trocar de nível em " + str(at))
+		if k == 38:
+			check(height > 1., "salto em movimento")
+	check(car.is_on_ground and race.slots[0].s > at + 2., "pouso na mesma via em " + str(at))
 
 
 func _crossing(p: Vector2, low: float, high: float) -> void:

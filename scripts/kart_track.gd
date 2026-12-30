@@ -124,6 +124,17 @@ func is_blocked(p: Vector2, hint := -1.0) -> bool:
 	return (_cell(p, hint) & BLOCKED) != 0
 
 
+## A borda de terra nem sempre é paralela à linha central. Amostrar um
+## arco de células livres evita seguir os degraus de 12 cm da grade.
+func wall_normal(p: Vector2, hint: float) -> Vector2:
+	var inward := Vector2.ZERO
+	for i in 16:
+		var spoke := Vector2.from_angle(i * TAU / 16)
+		if not is_blocked(p + spoke * .48, hint):
+			inward += spoke
+	return inward.normalized()
+
+
 func height_at(p: Vector2, hint := -1.0) -> float:
 	var uv := (p + _offset) * _scale
 	var x := clampi(floori(uv.x), 0, _size.x - 2)
@@ -142,3 +153,19 @@ func spawn(i: int) -> Transform3D:
 	var p := Vector2(slot[0], slot[1])
 	var yaw := Basis.looking_at(Vector3(slot[2], 0, slot[3]), Vector3.UP)
 	return Transform3D(yaw, Vector3(p.x, height_at(p) + .17, p.y))
+
+
+## Limita a câmera na passagem inferior. Use a ponta mais baixa do tabuleiro
+## e reduza a altura gradualmente na aproximação, inclusive de marcha a ré.
+func camera_ceiling(p: Vector2, hint: float) -> float:
+	if not stadium or _base(hint) != 0:
+		return INF
+	var ceiling := INF
+	for bridge: Array in bridges:
+		# Mesma escala e mesmo perfil de kart_bridges.gd.
+		var side := absf(p.x - bridge[0] * .03) - maxf(bridge[6], bridge[7]) * .03
+		var end := maxf(bridge[2] * .03 - p.y, p.y - bridge[1] * .03)
+		var distance := maxf(0.0, maxf(side, end))
+		var deck := minf(bridge[3], bridge[4]) * .03
+		ceiling = minf(ceiling, deck - .45 + distance * .55)
+	return ceiling

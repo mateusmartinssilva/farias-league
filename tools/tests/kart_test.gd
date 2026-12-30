@@ -30,9 +30,9 @@ func _run() -> void:
 	verify(net.map == "lider" and net.match_scene().ends_with("kart.tscn"), "partida certa")
 	net.leave()
 	net.mode = net.Mode.HOST
-	net.players = {1:{"name":"P1","version":"1.4.19"},2:{"name":"P2","version":"1.4.18"}}
+	net.players = {1:{"name":"P1","version":net.KART_VERSION},2:{"name":"P2","version":"1.4.23"}}
 	verify(net.kart_problem() != "", "versão antiga bloqueada")
-	net.players[2].version = "1.4.19"
+	net.players[2].version = net.KART_VERSION
 	verify(net.kart_problem() == "", "versão nova aceita")
 	net.leave()
 	for i in 6:
@@ -42,6 +42,7 @@ func _run() -> void:
 	for p in race.boxes:
 		verify(race.track.is_road(race.xz(p)) and not race.track.is_blocked(race.xz(p)), "caixa no asfalto")
 	_physics()
+	_jump()
 	_items()
 	_direction()
 	_sand()
@@ -59,7 +60,6 @@ func _physics() -> void:
 	var grass = race.cars[1]
 	var c = CarControls.new()
 	c.boost = true
-	c.jump = true
 	c.pitch = 1
 	c.roll = -1
 	c.throttle = 1
@@ -67,7 +67,7 @@ func _physics() -> void:
 	for k in 120:
 		road.step_kart(c,dt,false)
 		grass.step_kart(c,dt,true)
-	verify(road.pos.y == y and road.vel.y == 0 and not road.has_jumped and road.basis.y == Vector3.UP, "sem voo nem pulo")
+	verify(road.pos.y == y and road.vel.y == 0 and not road.has_jumped and road.basis.y == Vector3.UP, "boost não faz o kart voar")
 	verify(road.vel.length() > 10 and road.vel.length() < 12.5 and road.boost < 65,"boost no chão")
 	verify(grass.vel.length() < road.vel.length() * .7, "grama freia mesmo com boost")
 	print("km/h após 1 s com boost, asfalto %.1f e grama %.1f" % [road.vel.length()*3.6, grass.vel.length()*3.6])
@@ -82,6 +82,50 @@ func _physics() -> void:
 			grass_found = race.slots[1].grass
 			break
 	verify(grass_found,"grama jogável na malha da pista")
+
+
+func _jump() -> void:
+	race.restart_match()
+	var car = race.cars[0]
+	var s = race.slots[0]
+	s.item = race.Item.GIANT
+	s.time = 15.0
+	var c := CarControls.new()
+	c.jump = true
+	race._use_item(0,c,dt)
+	verify(not s.active and s.item == race.Item.GIANT, "pular não consome o item")
+	race.drive(0,c,dt)
+	verify(not car.is_on_ground and car.num_wheels_contact == 0 and car.vel.y > 0, "sai do chão")
+	c.jump = false
+	for k in 25:
+		race.drive(0,c,dt)
+	c.jump = true
+	for k in 13:
+		race.drive(0,c,dt)
+	var ground: Vector3 = race._floor_pos(race.xz(car.pos), s.s)
+	verify(is_equal_approx(car.pos.y - ground.y - RL.CAR_SPAWN_REST_Z, car.KART_JUMP_HEIGHT) and absf(car.vel.y) < .001, "ápice sem pulo duplo")
+	race.bananas.append({"pos":ground, "owner":1, "ttl":10.0})
+	race._hazards(dt)
+	verify(s.slip == 0 and race.bananas.size() == 1, "salta a banana")
+	var other = race.cars[1]
+	var before: Vector3 = other.pos
+	other.pos = ground + Vector3.UP * RL.CAR_SPAWN_REST_Z
+	race._contacts()
+	verify(race.xz(other.pos).is_equal_approx(race.xz(ground)), "salta outro kart")
+	other.pos = before
+	for k in 70:
+		race.drive(0,c,dt)
+	verify(car.is_on_ground and car.num_wheels_contact == 4 and car.vel.y == 0 and car.kart_height == 0, "segurar não repete o salto")
+	race._hazards(dt)
+	verify(s.slip > 0 and race.bananas.is_empty(), "banana atinge após aterrissar")
+	s.slip = 0
+	c.jump = false
+	race.drive(0,c,dt)
+	c.jump = true
+	race.drive(0,c,dt)
+	verify(car.has_jumped, "novo toque após o pouso")
+	race._respawn(0)
+	verify(car.is_on_ground and car.kart_height == 0 and not car.has_jumped, "retorno no chão")
 
 
 func _items() -> void:
@@ -100,7 +144,7 @@ func _items() -> void:
 	verify(s.item == 0, "guardado expira")
 	s.item = 1
 	s.time = .5
-	c.jump = true
+	c.gun = true
 	race._use_item(0,c,dt)
 	verify(s.active and s.time == 10.0,"ao ativar recebe 10 s")
 	for k in 1199:
@@ -120,9 +164,9 @@ func _items() -> void:
 	for k in 100:
 		race._use_item(0,c,dt)
 	verify(race.bombs.size()==1, "segurar não gasta ambos")
-	c.jump = false
+	c.gun = false
 	race._use_item(0,c,dt)
-	c.jump = true
+	c.gun = true
 	race._use_item(0,c,dt)
 	verify(race.bombs.size()==2 and s.item==0, "dois disparos")
 	race.cars[1].pos = race.bombs[0].pos + race.bombs[0].dir * .32
@@ -279,7 +323,7 @@ func _boxes() -> void:
 		race._collect(i)
 		verify(s.picked == 1 and s.item != 0 and race.cars[i].boost == 73, "caixa individual com 8 de boost")
 		c.discard = true
-		c.jump = true
+		c.gun = true
 		race._use_item(i,c,dt)
 		verify(s.item == 0 and not s.active and s.ammo == 0 and not s.time,"descartar sem ativar")
 		race._collect(i)
@@ -296,7 +340,7 @@ func _boxes() -> void:
 		race._use_item(i,c,dt)
 		verify(s.item == 0 and s.ammo == 0 and race.bombs.is_empty(), "cancelar arma ativa")
 		c.discard = false
-		c.jump = false
+		c.gun = false
 
 
 func _lap_options() -> void:

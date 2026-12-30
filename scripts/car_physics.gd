@@ -14,6 +14,8 @@ extends RefCounted
 const NUM_WHEELS := 4
 const KART_CRUISE := 10.7
 const KART_TOP := 16.5
+const KART_JUMP_DURATION := .65
+const KART_JUMP_HEIGHT := 1.1
 
 # ---------------------------------------------------------------- Estado público
 const Mud := preload("res://scripts/marsh_mud.gd")
@@ -38,6 +40,7 @@ var last_controls := CarControls.new()
 var is_jumping := false
 var has_jumped := false
 var jump_time := 0.0
+var kart_height := 0.0
 var has_double_jumped := false
 var has_flipped := false
 var is_flipping := false
@@ -116,6 +119,7 @@ func reset(t: Transform3D, boost_amount: float = RL.BOOST_SPAWN_AMOUNT) -> void:
 	is_jumping = false
 	has_jumped = false
 	jump_time = 0.0
+	kart_height = 0.0
 	has_double_jumped = false
 	has_flipped = false
 	is_flipping = false
@@ -179,12 +183,27 @@ func _impulse_denom(rel: Vector3, n: Vector3) -> float:
 
 
 # ---------------------------------------------------------------- Tick
-## Variante da corrida. As quatro rodas ficam no piso da pista, fora do SDF
-## fechado dos estádios. Reusa motor, direção, atrito, drift e boost do jogo.
+## O salto é uma parábola relativa ao piso da faixa atual, inclusive nas pontes.
+## O tempo basta para reconstituir a mesma altura e velocidade em cada cliente.
+func set_kart_jump_time(elapsed: float) -> void:
+	# O tempo recebido via rede é float32. Pouse no mesmo tick que o host.
+	jump_time = elapsed if elapsed < KART_JUMP_DURATION - .000001 else 0.0
+	var t := jump_time / KART_JUMP_DURATION
+	kart_height = 4.0 * KART_JUMP_HEIGHT * t * (1.0 - t)
+	has_jumped = jump_time > 0.0
+	vel.y = 4.0 * KART_JUMP_HEIGHT * (1.0 - 2.0 * t) / KART_JUMP_DURATION if has_jumped else 0.0
+	is_on_ground = not has_jumped
+	num_wheels_contact = NUM_WHEELS if is_on_ground else 0
+	w_contact.fill(is_on_ground)
+
+
+## Mantenha a direção e o turbo no plano da pista durante o salto.
 func step_kart(input: CarControls, dt: float, grass: bool) -> void:
 	var c := input.copy()
 	c.clamp_fix()
-	c.jump = false
+	var jumping := has_jumped or (c.jump and not last_controls.jump)
+	var floor_y := pos.y - kart_height
+	vel.y = 0.0
 	c.pitch = 0
 	c.yaw = 0
 	c.roll = 0
@@ -219,6 +238,8 @@ func step_kart(input: CarControls, dt: float, grass: bool) -> void:
 	basis = (Basis(Vector3.UP, ang_vel.y * dt) * basis).orthonormalized()
 	_update_supersonic(dt)
 	_update_visual_spin(dt, speed)
+	set_kart_jump_time(jump_time + dt if jumping else 0.0)
+	pos.y = floor_y + kart_height
 	last_controls = c
 
 

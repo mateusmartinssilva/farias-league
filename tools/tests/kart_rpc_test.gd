@@ -123,6 +123,7 @@ func _run() -> void:
 	r.slots[1].item=3
 	r.slots[1].time=13.0
 	r.slots[1].ammo=2
+	input.gun = true
 	r.step([CarControls.new(),input])
 	host.send_events(r.events)
 	for k in 15:
@@ -134,6 +135,10 @@ func _run() -> void:
 	for n in 8:
 		await process_frame
 	_check(c.snapshots==15 and c.race.tick==r.tick-1,"estados de corrida")
+	var pilot = c.race.cars[1]
+	_check(pilot.has_jumped and not pilot.is_on_ground and pilot.vel.y > 0 and pilot.last_controls.jump, "pulo recebido durante a subida")
+	c.race.drive(1, input, RL.DT)
+	_check(pilot.pos.distance_to(r.cars[1].pos) < .001 and absf(pilot.vel.y - r.cars[1].vel.y) < .001, "previsão do salto no próximo tick")
 	_check(c.events>=2 and c.race.slots[1].active and c.race.slots[1].ammo==1,"ativação da arma")
 	_check(c.race.bombs.size()==1 and c.race.bombs[0].owner==1,"projétil")
 	_check(c.race.lap_limit == 7 and c.race.slots[1].picked == 5, "voltas e caixas em rede")

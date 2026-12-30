@@ -49,6 +49,7 @@ func _ready() -> void:
 	help.add_theme_font_size_override("font_size", 16)
 	help.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	help.text = "Xbox  ·  RT acelera, LT ré, A pulo, B boost, X powerslide/air roll, Y ball cam,\nLB/RB air roll, analógico direito olha em volta, Start menu.\nTeclado  ·  W/S acelera/ré, A/D direção, botão direito pulo, botão esquerdo boost,\nShift powerslide, Q/E air roll, Espaço ball cam, Esc menu.\nPara olhar para trás, segure R3 ou o botão do meio do mouse.\nF ou L3 dispara a metralhadora ou pula a câmera de morte.\nG ou direcional para cima (D-pad) dispara a bazuca."
+	help.text += "\nKart  ·  Espaço / RB para pular, V / Y para trocar a câmera.\nBotão direito, F ou A para usar o item, R ou ↓ no direcional para descartar."
 	ctl.add_child(help)
 
 	var av := _page(tabs, "Áudio e vídeo")

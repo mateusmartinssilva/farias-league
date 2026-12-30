@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.interpolate import CubicSpline
-from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.ndimage import binary_opening, distance_transform_edt, gaussian_filter
 from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,7 +91,28 @@ step=length*SCALE/len(q)
 s=np.arange(len(q))*step
 width=np.interp(s,[0,28,40,160,168,175,207,217,235,260,300,330,407,439,450,473,495,515,552,579,594,609,615,623,631,645,663],
                   [4.2,4.2,4.4,4,3.7,3.2,3.2,3.0,3.5,4,4,5.3,5.3,3.9,4,4,4,3.7,4.3,4,3.5,3,3,3,3,4.2,4.2])
-def bake(raw,mask):
+def widen_dirt(flags, raw, y, mask, j, i, k, margin):
+ # Nas curvas o traçado não fica no meio da terra. Aproveite o piso que
+ # existe de cada lado, reduzindo a folga nas entradas e sob as pontes.
+ at=s[mask][k]
+ extra=np.interp(at,[20,32,50,57,65,73,145,162,209,219,451,463,478,490,586,597],
+                   [0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0])*2.1
+ x,z=np.rint((q[mask][k]+[2000,3500])/4).astype(int).T
+ rise=np.abs(y[j,i]-y[z,x])*SCALE
+ grade=np.hypot(*np.gradient(gaussian_filter(y,2.5),4.0))[j,i]
+ clearance=distance_transform_edt(np.isfinite(raw))[j,i]*4*SCALE
+ # Afastar o centro do carro da borda da malha e das paredes de terra.
+ # Remover saliências estreitas demais para manobrar com um kart.
+ valid=flags!=32768
+ valid[j,i]|=(margin+extra>=-.38)&(clearance>=.42)&(rise<2.)&(grade<1.05)
+ a,b=np.ogrid[-7:8,-7:8]
+ valid=binary_opening(valid,structure=a*a+b*b<=49)
+ free=valid[j,i]
+ road=free&(margin+extra>=.5)&(clearance>=.95)&(rise<1.2)&(grade<.68)
+ flags[j[free],i[free]]&=16384
+ flags[j[road],i[road]]=16384
+
+def bake(raw,mask,widen=False):
  gap,near=distance_transform_edt(~np.isfinite(raw),return_indices=True)
  y=gaussian_filter(raw[tuple(near)],.75)
  packed=np.clip(np.rint(y*SCALE*1000),0,16383).astype('<u2')
@@ -102,9 +123,11 @@ def bake(raw,mask):
  margin=width[mask][k]-d*SCALE
  flags=np.full((H,W),32768,dtype='<u2')
  flags[j,i]=np.where(margin>=.50,16384,np.where(margin>=-.38,0,32768))
+ if widen:
+  widen_dirt(flags,raw,y,mask,j,i,k,margin)
  return packed|flags
 
-low=bake(lower,(s<170)|((s>203)&(s<603))|(s>636))
+low=bake(lower,(s<170)|((s>203)&(s<603))|(s>636),widen=True)
 high=bake(upper,((s>160)&(s<213))|((s>593)&(s<646)))
 def assess(offset):
  points=q+np.column_stack((-f[:,1],f[:,0]))*offset/SCALE

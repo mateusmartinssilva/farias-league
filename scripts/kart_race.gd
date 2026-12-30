@@ -8,6 +8,8 @@ const FINISH_GRACE := 30.0
 const BOOST_DELAY := 1.5
 const BOOST_PER_SECOND := 4.0
 const BOX_BOOST := 8.0
+const SNAPSHOT_MAGIC := 0x4b53
+const SNAPSHOT_CAR_BYTES := 121
 enum Item { NONE, GIANT, BANANA, BAZOOKA, GUN }
 const ITEMS := ["", "GIGANTE", "BANANA", "BAZUCA", "METRALHADORA"]
 const COLORS := [Color("49caff"), Color("ff9348"), Color("73ecc1"), Color("f58ebc"), Color("ffdc6c"), Color("ac97ff")]
@@ -64,8 +66,7 @@ func restart_match() -> void:
 	for i in cars.size():
 		var car := cars[i]
 		car.reset(track.spawn(i), 65)
-		car.is_on_ground = true
-		car.num_wheels_contact = 4
+		car.set_kart_jump_time(0)
 		var loc := track.project(xz(car.pos))
 		var progress := loc.x - track.length if loc.x > track.length * .5 else loc.x
 		slots[i] = {"s":loc.x, "offset":loc.y, "meters":progress, "checkpoint":0.0,
@@ -152,7 +153,11 @@ func drive(i: int, c: CarControls, dt: float) -> void:
 	var start := xz(car.pos)
 	s.grass = not track.is_road(start, s.s)
 	if s.slip > 0:
+		# Um toque durante o giro não fica pendente até a recuperação.
+		car.last_controls.jump = c.jump
 		car.vel *= exp(-1.8 * dt)
+		if car.has_jumped:
+			car.set_kart_jump_time(car.jump_time + dt)
 		car.pos += car.vel * dt
 		car.basis = Basis(Vector3.UP, TAU * minf(s.slip, dt) / .92) * car.basis
 		car.is_boosting = false
@@ -167,26 +172,36 @@ func drive(i: int, c: CarControls, dt: float) -> void:
 			car.boost = minf(100, car.boost + dt * BOOST_PER_SECOND)
 	var p := xz(car.pos)
 	var loc := track.project(p, s.s)
-	var max_lateral := track.half_width(loc.x) + 3.0
+	var max_lateral := INF if track.stadium else track.half_width(loc.x) + 3.0
 	if track.is_blocked(p, s.s) or absf(loc.y) > max_lateral:
-		# Preserve a componente que desliza ao longo do guard-rail.
 		var forward := track.tangent(s.s)
 		var normal := Vector2(-forward.y, forward.x) * -signf(loc.y)
 		var velocity := xz(car.vel)
-		var inward := velocity.dot(normal)
-		if inward < 0:
-			velocity -= normal * (1.22 * inward)
-		velocity *= .88
-		p = start + velocity * dt + normal * .038
-		if track.is_blocked(p, s.s) or absf(loc.y) > max_lateral:
-			p = start + normal * .04
-			velocity *= .55
+		if track.stadium:
+			# Deslize pela borda real sem frear a cada contato lateral.
+			normal = track.wall_normal(p, s.s)
+			velocity -= normal * minf(velocity.dot(normal), 0.0)
+			p = start + velocity * dt
+			for _n in 3:
+				if not track.is_blocked(p, s.s):
+					break
+				p += normal * .06
+		else:
+			var inward := velocity.dot(normal)
+			if inward < 0:
+				velocity -= normal * (1.22 * inward)
+			velocity *= .88
+			p = start + velocity * dt + normal * .038
+			if track.is_blocked(p, s.s) or absf(loc.y) > max_lateral:
+				p = start + normal * .04
+				velocity *= .55
 		if track.is_blocked(p, s.s):
 			p = start
-			velocity = Vector2.ZERO
-		car.vel = Vector3(velocity.x, 0, velocity.y)
+			if not track.stadium:
+				velocity = Vector2.ZERO
+		car.vel = Vector3(velocity.x, car.vel.y, velocity.y)
 		loc = track.project(p, s.s)
-	car.pos = _floor_pos(p, s.s) + Vector3.UP * RL.CAR_SPAWN_REST_Z
+	car.pos = _floor_pos(p, s.s) + Vector3.UP * (RL.CAR_SPAWN_REST_Z + car.kart_height)
 	# Na parte interna de um cotovelo a linha central mais próxima pode
 	# mudar vários metros entre dois pontos vizinhos da areia. Limite só
 	# o avanço ao longo do circuito, sem mudar a trajetória física.
@@ -258,8 +273,7 @@ func _respawn(i: int) -> void:
 			break
 	var xf := Transform3D(Basis.looking_at(Vector3(f.x, 0, f.y)), _floor_pos(p, hint) + Vector3.UP * RL.CAR_SPAWN_REST_Z)
 	car.reset(xf, maxf(car.boost, 25))
-	car.is_on_ground = true
-	car.num_wheels_contact = 4
+	car.set_kart_jump_time(0)
 	s.meters = at
 	s.s = fposmod(at, track.length)
 	s.anchor = at
@@ -305,7 +319,7 @@ func _clear_item(s: Dictionary) -> void:
 func _use_item(i: int, c: CarControls, dt: float) -> void:
 	var s := slots[i]
 	var car := cars[i]
-	var pressed := c.jump or c.gun or c.bazooka
+	var pressed := c.gun or c.bazooka
 	var tap: bool = pressed and not s.held
 	s.held = pressed
 	if c.discard and not s.discard_held and s.item != Item.NONE:
@@ -422,7 +436,7 @@ func _hazards(dt: float) -> void:
 		for i in cars.size():
 			if not _targetable(i) or (i == b.owner and b.ttl > EFFECT_TIME - .65):
 				continue
-			if absf(cars[i].pos.y - b.pos.y) > 1.7:
+			if cars[i].kart_height > .22 or absf(cars[i].pos.y - b.pos.y) > 1.7:
 				continue
 			if xz(cars[i].pos).distance_to(xz(b.pos)) < .78 * slots[i].scale:
 				if slots[i].shield <= 0 and slots[i].scale < 1.5:
@@ -462,6 +476,9 @@ func _contacts() -> void:
 			var dist := p.length()
 			var radius: float = .535 * (slots[a].scale + slots[b].scale)
 			if dist >= radius or absf(cars[a].pos.y - cars[b].pos.y) > 1.7:
+				continue
+			if cars[a].kart_height > cars[b].kart_height + .75 * slots[b].scale \
+					or cars[b].kart_height > cars[a].kart_height + .75 * slots[a].scale:
 				continue
 			if absf(slots[a].scale - slots[b].scale) > 1.0:
 				var big := a if slots[a].scale > slots[b].scale else b
@@ -516,7 +533,7 @@ func bot_controls(i: int, level: int) -> CarControls:
 # Atualizações da corrida. Só o servidor resolve itens e classificação.
 # Estados transitórios têm limites pequenos para o pacote caber na rede local.
 func write_snapshot(buf: StreamPeerBuffer) -> void:
-	buf.put_u16(0x4b52)
+	buf.put_u16(SNAPSHOT_MAGIC)
 	buf.put_u32(tick)
 	buf.put_u16(round_id)
 	buf.put_u8(state)
@@ -529,7 +546,7 @@ func write_snapshot(buf: StreamPeerBuffer) -> void:
 		var car := cars[i]
 		var s := slots[i]
 		for v: float in [car.pos.x, car.pos.y, car.pos.z, car.basis.get_euler().y,
-				car.vel.x, car.vel.z, car.ang_vel.y, car.boost, car.boosting_time, car.time_since_boosted, car.demo_respawn_timer,
+				car.vel.x, car.vel.z, car.jump_time, car.ang_vel.y, car.boost, car.boosting_time, car.time_since_boosted, car.demo_respawn_timer,
 				car.w_spin[0], car.w_steer[0], car.handbrake_val, s.meters, s.finish, s.time,
 				s.scale, s.shield, s.slip, s.wrong, s.notice, s.gun_wait, s.end.x, s.end.y, s.end.z]:
 			buf.put_float(v)
@@ -566,7 +583,7 @@ static func _get_vector(buf: StreamPeerBuffer) -> Vector3:
 
 
 func read_snapshot(buf: StreamPeerBuffer) -> void:
-	if buf.get_available_bytes() < 25 + 117*cars.size() or buf.get_u16() != 0x4b52:
+	if buf.get_available_bytes() < 25 + SNAPSHOT_CAR_BYTES * cars.size() or buf.get_u16() != SNAPSHOT_MAGIC:
 		return
 	var received := buf.get_u32()
 	if received <= tick:
@@ -585,6 +602,7 @@ func read_snapshot(buf: StreamPeerBuffer) -> void:
 		car.pos = _get_vector(buf)
 		car.basis = Basis(Vector3.UP, buf.get_float())
 		car.vel = Vector3(buf.get_float(), 0, buf.get_float())
+		var jump_time := buf.get_float()
 		car.ang_vel = Vector3.UP * buf.get_float()
 		car.boost = buf.get_float()
 		car.boosting_time = buf.get_float()
@@ -620,9 +638,9 @@ func read_snapshot(buf: StreamPeerBuffer) -> void:
 		s.picked = buf.get_u8()
 		order[s.rank-1] = i
 		car.last_controls = CarControls.read(buf)
-		for w in 4:
-			car.w_contact[w] = true
+		car.w_contact.fill(true)
 		car._update_wheels(car.last_controls, 0, 4, car.vel.dot(car.forward()), true)
+		car.set_kart_jump_time(jump_time)
 	bananas.clear()
 	for k in buf.get_u8():
 		bananas.append({"pos":_get_vector(buf), "ttl":buf.get_float(), "owner":buf.get_u8()})

@@ -120,7 +120,7 @@ func _draw() -> void:
 			_text(p + Vector2(45,25), race.car_name[i], 20, WHITE if i == me else DIM, 181)
 	draw_set_transform(size - Vector2.ONE * margin - Vector2(229,106) * z, 0.0, Vector2.ONE * z)
 	_box(Vector2.ZERO, Vector2(229,106))
-	_text(Vector2(12, 42), str(roundi(car.vel.length() * 3.6)), 39, WHITE, 65, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(Vector2(12, 42), str(roundi(Race.xz(car.vel).length() * 3.6)), 39, WHITE, 65, HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(Vector2(84, 40), "km/h", 17, DIM)
 	_text(Vector2(143, 37), str(race.slots[driver].hp), 20, MINT if race.slots[driver].hp > 26 else Color("ff887c"), 37, HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(Vector2(185,37), "HP", 16, DIM)

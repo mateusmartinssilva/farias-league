@@ -7,12 +7,13 @@ extends Node
 ##   LB air roll esquerda, RB air roll direita, analógico dir. olhar em volta
 ##   Segure R3 para olhar para trás. L3 metralhadora, direcional para cima bazuca
 ##   Start pausa, View (Back) reseta o carro (treino)
-##   No kart, direcional para baixo descarta o item
+##   No kart, RB pula, Y troca a câmera, A usa o item e direcional para baixo descarta
 ## Teclado + mouse (padrão do Rocket League no PC):
 ##   W/S acelera/ré e pitch, A/D direção e yaw, Q/E air roll esq./dir.
 ##   Botão direito do mouse = pulo, botão esquerdo = boost, Shift esq. = powerslide / air roll
 ##   Segure o botão do meio do mouse para olhar para trás.
 ##   Espaço = ball cam, mouse = olhar em volta, R = reseta no treino ou descarta o item no kart
+##   No kart, Espaço pula, V troca a câmera e botão direito ou F usa o item
 ##   Esc = solta o mouse
 
 const ANY_DEVICE := -2   # solo ou rede: manter as ações globais do InputMap
@@ -88,6 +89,9 @@ func _setup_actions() -> void:
 	_add("pitch_down", [_key(KEY_W), _key(KEY_UP), _pad_axis(JOY_AXIS_LEFT_Y, -1.0)], STICK_DEADZONE)
 	_add("pitch_up", [_key(KEY_S), _key(KEY_DOWN), _pad_axis(JOY_AXIS_LEFT_Y, 1.0)], STICK_DEADZONE)
 	_add("jump", [_mouse(MOUSE_BUTTON_RIGHT), _pad_btn(JOY_BUTTON_A)])
+	_add("kart_jump", [_key(KEY_SPACE), _pad_btn(JOY_BUTTON_RIGHT_SHOULDER)])
+	_add("kart_camera", [_key(KEY_V), _pad_btn(JOY_BUTTON_Y)])
+	_add("kart_item", [_mouse(MOUSE_BUTTON_RIGHT), _pad_btn(JOY_BUTTON_A)])
 	_add("rear_view", [_mouse(MOUSE_BUTTON_MIDDLE), _pad_btn(JOY_BUTTON_RIGHT_STICK)])
 	_add("boost", [_mouse(MOUSE_BUTTON_LEFT), _pad_btn(JOY_BUTTON_B)])
 	_add("powerslide", [_key(KEY_SHIFT), _pad_btn(JOY_BUTTON_X)])
@@ -155,10 +159,10 @@ func read_controls(armed := false, device := ANY_DEVICE, kart := false) -> CarCo
 	c.pitch = stick_y
 	c.yaw = stick_x
 	if armed:
-		c.gun = _pressed(&"gun", device)
+		c.gun = _pressed(&"gun", device) or (kart and _pressed(&"kart_item", device))
 		c.bazooka = _pressed(&"bazooka", device)
 	c.discard = kart and _pressed(&"discard_item", device)
-	c.jump = _pressed(&"jump", device)
+	c.jump = _pressed(&"kart_jump" if kart else &"jump", device)
 	c.boost = _pressed(&"boost", device)
 	c.handbrake = _pressed(&"powerslide", device)
 	# Air roll: segurando powerslide no ar, o analógico vira roll
