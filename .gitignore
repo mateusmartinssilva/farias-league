@@ -1,0 +1,23 @@
+# Godot 4
+.godot/
+.import/
+*.translation
+export.cfg
+export_credentials.cfg
+# Builds
+build/
+*.zip
+*.exe
+*.pck
+# OS
+.DS_Store
+Thumbs.db
+# Chave que assina as atualizações
+*.key
+*.pem
+*.pfx
+*.p12
+senha-backup*.txt
+.env
+__pycache__/
+*.pyc
